@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+
+import { getSaFrequency, TAAL_PATTERNS, FIRST_STRING_RATIOS } from '../src/audio/accompaniment-engine.js';
+import { processNoiseRemoval, STUDIO_PRESETS, computeWaveformPeaks } from '../src/audio/polish-dsp.js';
+import { encodeWav24 } from '../src/native/export-bridge.js';
+
+const root = process.cwd();
+
+// 1. JS syntax check across all modules
+const jsFiles = [
+  'src/app.js',
+  'src/audio/accompaniment-engine.js',
+  'src/audio/capture-engine.js',
+  'src/audio/polish-dsp.js',
+  'src/native/export-bridge.js',
+  'scripts/build-www.mjs',
+];
+for (const file of jsFiles) {
+  execFileSync(process.execPath, ['--check', path.join(root, file)], { stdio: 'pipe' });
+}
+console.log(`Syntax OK (${jsFiles.length} files).`);
+
+// 2. DOM ID parity between index.html and src/app.js
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const appJs = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
+
+const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
+const jsIds = [...new Set([...appJs.matchAll(/(?:\$\(|getElementById\()['"]([^'"]+)['"]\)/g)].map((m) => m[1]))];
+const missingIds = jsIds.filter((id) => !htmlIds.has(id));
+assert.equal(missingIds.length, 0, `Missing DOM IDs in index.html: ${missingIds.join(', ')}`);
+assert.ok(!html.includes('fonts.googleapis.com'), 'index.html must not depend on external Google Fonts CDN');
+assert.ok(!html.includes('material-symbols-outlined'), 'index.html must not use external Material Symbols font ligatures');
+assert.ok(html.includes('class="studio-icon'), 'index.html must render inline SVG studio-icon graphics');
+console.log(`DOM ID & offline SVG parity OK (${jsIds.length} JS IDs matched in index.html).`);
+
+// 3. Accompaniment & DSP unit self-checks
+assert.ok(Math.abs(getSaFrequency('A', 0) - 440) < 0.01, 'A4 must equal 440 Hz');
+assert.ok(getSaFrequency('C#', 50) > getSaFrequency('C#', 0), '+50 cents must raise pitch');
+assert.ok(getSaFrequency('C#', -50) < getSaFrequency('C#', 0), '-50 cents must lower pitch');
+assert.deepEqual(Object.keys(FIRST_STRING_RATIOS), ['Pa', 'Ma', 'Ni', 'Sa']);
+assert.deepEqual(Object.keys(TAAL_PATTERNS), ['Teentaal', 'Jhaptaal', 'Ektaal', 'Rupak', 'Dadra', 'Keherwa']);
+assert.equal(STUDIO_PRESETS.length, 5);
+
+// Synthetic 440 Hz tone + quiet hiss tail noise-reduction check
+const sr = 48000;
+const len = sr; // 1 sec
+const sig = new Float32Array(len);
+for (let i = 0; i < len; i += 1) {
+  const hiss = Math.sin(i * 1.73) * 0.015 + Math.cos(i * 2.91) * 0.015;
+  const tone = i < sr * 0.6 ? Math.sin((2 * Math.PI * 440 * i) / sr) * 0.4 : 0;
+  sig[i] = tone + hiss;
+}
+const cleaned = processNoiseRemoval(sig, sr);
+assert.equal(cleaned.length, sig.length);
+
+const rms = (arr, start, end) => {
+  let sum = 0;
+  for (let i = start; i < end; i += 1) sum += arr[i] * arr[i];
+  return Math.sqrt(sum / (end - start));
+};
+const origNoiseRms = rms(sig, Math.floor(sr * 0.65), sr);
+const cleanNoiseRms = rms(cleaned, Math.floor(sr * 0.65), sr);
+const cleanToneRms = rms(cleaned, Math.floor(sr * 0.1), Math.floor(sr * 0.5));
+assert.ok(cleanNoiseRms < origNoiseRms * 0.5, `Noise should drop >50% (was ${origNoiseRms}, now ${cleanNoiseRms})`);
+assert.ok(cleanToneRms > 0.2, `Tone should be preserved (got ${cleanToneRms})`);
+
+const peaks = computeWaveformPeaks(cleaned, 35);
+assert.equal(peaks.length, 35);
+
+// 24-bit WAV header check
+const mockBuf = {
+  numberOfChannels: 2,
+  sampleRate: 48000,
+  length: 480,
+  getChannelData: () => new Float32Array(480).fill(0.25),
+};
+const wavBlob = encodeWav24(mockBuf);
+assert.equal(wavBlob.size, 44 + 480 * 2 * 3, '24-bit stereo WAV size mismatch');
+const hdr = new DataView(await wavBlob.arrayBuffer());
+assert.equal(hdr.getUint32(24, true), 48000);
+assert.equal(hdr.getUint16(34, true), 24);
+console.log('DSP, noise removal, waveform & 24-bit WAV checks OK.');

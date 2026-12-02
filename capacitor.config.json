@@ -1,0 +1,9 @@
+{
+  "appId": "com.anish.studio2",
+  "appName": "Studio 2.0",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "android": {
+    "backgroundColor": "#0D1117"
+  }
+}

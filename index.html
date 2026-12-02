@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0D1117">
+  <title>Studio 2.0 — Indian Classical Studio</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="studio-shell">
+    <!-- Unified Top Header -->
+    <header class="studio-header">
+      <div class="header-top">
+        <div class="brand-lockup">
+          <span class="brand-badge" aria-hidden="true">
+            <svg class="studio-icon icon-18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="4" y1="10" x2="4" y2="14"/><line x1="8" y1="7" x2="8" y2="17"/><line x1="12" y1="4" x2="12" y2="20"/><line x1="16" y1="7" x2="16" y2="17"/><line x1="20" y1="10" x2="20" y2="14"/></svg>
+          </span>
+          <h1 class="brand-title">Studio 2.0</h1>
+        </div>
+
+        <button id="output-status-btn" type="button" class="status-pill" title="Detected audio output route (click to toggle)">
+          <svg id="output-status-icon" data-icon="headphones" class="studio-icon icon-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+          <span id="output-status-label">Headphones</span>
+        </button>
+      </div>
+
+      <!-- Segmented Switch: Record vs Edit & Polish -->
+      <div class="segmented-tabs-wrap">
+        <div role="tablist" aria-label="Studio mode" class="segmented-tabs">
+          <button role="tab" id="tab-record" aria-selected="true" aria-controls="panel-record" tabindex="0" type="button" class="tab-btn">
+            Record
+          </button>
+          <button role="tab" id="tab-edit" aria-selected="false" aria-controls="panel-edit" tabindex="-1" type="button" class="tab-btn">
+            Edit &amp; Polish
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- TAB 1: STUDIO / RECORD -->
+    <main id="panel-record" role="tabpanel" aria-labelledby="tab-record" class="studio-panel">
+      <div class="stage-grid">
+        <!-- Left Column: Tanpura + Tabla Accompaniment -->
+        <section aria-label="Accompaniment" class="card">
+          <!-- Tanpura Section -->
+          <div class="section-block">
+            <div class="row-between">
+              <div class="row-inline">
+                <svg class="studio-icon icon-18" style="color: var(--primary);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                <h2 class="section-title">Tanpura</h2>
+                <span id="tanpura-summary" class="mono-accent tabular-nums">C# • Pa</span>
+              </div>
+              <button id="tanpura-toggle" type="button" role="switch" aria-checked="true" aria-label="Tanpura power" class="toggle-switch">
+                <span class="toggle-thumb"></span>
+              </button>
+            </div>
+
+            <div id="tanpura-controls" class="section-block">
+              <div class="row-between">
+                <span class="label-sm">Sa Pitch</span>
+                <div class="stepper">
+                  <button id="cents-minus" type="button" aria-label="Decrease cents" class="stepper-btn">
+                    <svg class="studio-icon icon-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  </button>
+                  <span id="cents-readout" class="mono-readout tabular-nums">+0 ct</span>
+                  <button id="cents-plus" type="button" aria-label="Increase cents" class="stepper-btn">
+                    <svg class="studio-icon icon-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div id="sa-pitch-list" class="pill-scroll no-scrollbar" role="group" aria-label="Sa chromatic key">
+                <button type="button" data-note="C" aria-pressed="false" class="pill-btn sa-pill">C</button>
+                <button type="button" data-note="C#" aria-pressed="true" class="pill-btn sa-pill">C#</button>
+                <button type="button" data-note="D" aria-pressed="false" class="pill-btn sa-pill">D</button>
+                <button type="button" data-note="D#" aria-pressed="false" class="pill-btn sa-pill">D#</button>
+                <button type="button" data-note="E" aria-pressed="false" class="pill-btn sa-pill">E</button>
+                <button type="button" data-note="F" aria-pressed="false" class="pill-btn sa-pill">F</button>
+                <button type="button" data-note="F#" aria-pressed="false" class="pill-btn sa-pill">F#</button>
+                <button type="button" data-note="G" aria-pressed="false" class="pill-btn sa-pill">G</button>
+                <button type="button" data-note="G#" aria-pressed="false" class="pill-btn sa-pill">G#</button>
+                <button type="button" data-note="A" aria-pressed="false" class="pill-btn sa-pill">A</button>
+                <button type="button" data-note="A#" aria-pressed="false" class="pill-btn sa-pill">A#</button>
+                <button type="button" data-note="B" aria-pressed="false" class="pill-btn sa-pill">B</button>
+              </div>
+
+              <!-- First String & Tanpura Volume -->
+              <div class="split-12">
+                <div id="string-list" class="col-6 string-group" role="group" aria-label="First String">
+                  <button type="button" data-string="Pa" aria-pressed="true" class="pill-btn string-pill">Pa</button>
+                  <button type="button" data-string="Ma" aria-pressed="false" class="pill-btn string-pill">Ma</button>
+                  <button type="button" data-string="Ni" aria-pressed="false" class="pill-btn string-pill">Ni</button>
+                  <button type="button" data-string="Sa" aria-pressed="false" class="pill-btn string-pill">Sa</button>
+                </div>
+                <div class="col-6 row-inline">
+                  <svg class="studio-icon icon-16" style="color: var(--on-surface-variant);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                  <input id="tanpura-vol" type="range" min="0" max="100" value="72" aria-label="Tanpura volume" class="studio-slider">
+                  <span id="tanpura-vol-readout" class="mono-muted tabular-nums">72%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <hr class="studio-divider">
+
+          <!-- Tabla Section -->
+          <div class="section-block">
+            <div class="row-between">
+              <div class="row-inline">
+                <svg class="studio-icon icon-18" style="color: var(--primary);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
+                <h2 class="section-title">Tabla</h2>
+                <span id="tabla-summary" class="mono-accent tabular-nums">Teentaal • 96 BPM</span>
+                <span class="beat-badge" aria-live="off">
+                  <span id="tabla-beat-dot" class="beat-dot"></span>
+                  <span id="tabla-beat-label">1</span>
+                </span>
+              </div>
+              <button id="tabla-toggle" type="button" role="switch" aria-checked="true" aria-label="Tabla power" class="toggle-switch">
+                <span class="toggle-thumb"></span>
+              </button>
+            </div>
+
+            <div id="tabla-controls" class="section-block">
+              <div id="taal-list" class="pill-scroll no-scrollbar" role="group" aria-label="Taal selector">
+                <button type="button" data-taal="Teentaal" aria-pressed="true" class="pill-btn taal-pill">Teentaal</button>
+                <button type="button" data-taal="Jhaptaal" aria-pressed="false" class="pill-btn taal-pill">Jhaptaal</button>
+                <button type="button" data-taal="Ektaal" aria-pressed="false" class="pill-btn taal-pill">Ektaal</button>
+                <button type="button" data-taal="Rupak" aria-pressed="false" class="pill-btn taal-pill">Rupak</button>
+                <button type="button" data-taal="Dadra" aria-pressed="false" class="pill-btn taal-pill">Dadra</button>
+                <button type="button" data-taal="Keherwa" aria-pressed="false" class="pill-btn taal-pill">Keherwa</button>
+              </div>
+
+              <div class="split-12">
+                <div class="col-7 section-block" style="gap: 4px;">
+                  <div class="row-between">
+                    <span class="label-sm">Laya</span>
+                    <span id="laya-readout" class="mono-readout tabular-nums">96 BPM</span>
+                  </div>
+                  <input id="laya-slider" type="range" min="40" max="240" value="96" aria-label="Laya BPM" class="studio-slider">
+                </div>
+                <div class="col-5 section-block" style="gap: 4px;">
+                  <div class="row-between">
+                    <span class="label-sm">Vol</span>
+                    <span id="tabla-vol-readout" class="mono-muted tabular-nums">65%</span>
+                  </div>
+                  <input id="tabla-vol" type="range" min="0" max="100" value="65" aria-label="Tabla volume" class="studio-slider">
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right Column: Live Recording Stage & Transport -->
+        <div class="stage-col">
+          <section aria-label="Live recording stage" class="card-low record-stage" style="flex: 1;">
+            <div class="row-between">
+              <div class="row-inline">
+                <span id="rec-dot" class="rec-dot"></span>
+                <span id="rec-state-label" class="label-sm">Ready • 48 kHz</span>
+              </div>
+              <span id="timer-display" class="timer-display tabular-nums">00:00</span>
+            </div>
+
+            <div id="live-waveform" class="waveform-bars" aria-hidden="true"></div>
+
+            <div class="section-block" style="gap: 6px;">
+              <div class="row-inline">
+                <svg class="studio-icon icon-16" style="color: var(--on-surface-variant);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+                <div class="meter-track">
+                  <div id="input-meter-fill" class="meter-fill"></div>
+                </div>
+                <span id="input-db" class="mono-muted tabular-nums">-inf dB</span>
+              </div>
+              <span id="bleed-status-note" class="body-sm">Raw mic capture • Accompaniment isolated</span>
+            </div>
+          </section>
+
+          <footer class="transport-bar">
+            <button id="discard-btn" type="button" aria-label="Reset or discard take" class="btn-icon">
+              <svg class="studio-icon icon-22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+            </button>
+
+            <button id="record-btn" type="button" aria-label="Record or pause" aria-pressed="false" class="btn-record">
+              <svg id="record-icon" data-icon="record" class="studio-icon icon-32" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="7"/></svg>
+            </button>
+
+            <button id="done-edit-btn" type="button" class="btn-primary">
+              <span>Done / Edit</span>
+              <svg class="studio-icon icon-18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+            </button>
+          </footer>
+        </div>
+      </div>
+    </main>
+
+    <!-- TAB 2: EDIT & POLISH -->
+    <main id="panel-edit" role="tabpanel" aria-labelledby="tab-edit" class="studio-panel" hidden>
+      <div class="stage-grid">
+        <!-- Left Column: Playback, Waveform & Trim -->
+        <div class="stage-col">
+          <section aria-label="Playback and trim" class="card">
+            <div class="row-between">
+              <span id="take-title" class="section-title">No take recorded yet</span>
+              <span id="playhead-readout" class="mono-accent tabular-nums">00:00 / 00:00</span>
+            </div>
+
+            <div id="waveform-viewport" class="edit-wave-box" role="slider" aria-label="Playback scrubber" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+              <div id="trim-left-mask" class="trim-mask-left" style="width: 0%;">
+                <span class="trim-grip"></span>
+              </div>
+              <div id="trim-right-mask" class="trim-mask-right" style="width: 0%;">
+                <span class="trim-grip"></span>
+              </div>
+              <div id="playhead-line" class="playhead-line" style="left: 0%;">
+                <span class="playhead-knob"></span>
+              </div>
+              <div id="edit-waveform" class="waveform-bars" style="height: 80px; padding: 0;" aria-hidden="true"></div>
+            </div>
+
+            <div class="trim-inputs-grid">
+              <div class="trim-chip">
+                <span class="label-sm">In</span>
+                <input id="trim-start" type="range" min="0" max="95" value="0" aria-label="Trim start handle" class="studio-slider">
+                <span id="trim-start-time" class="mono-readout tabular-nums">00:00</span>
+              </div>
+              <div class="trim-chip">
+                <span class="label-sm">Out</span>
+                <input id="trim-end" type="range" min="5" max="100" value="100" aria-label="Trim end handle" class="studio-slider">
+                <span id="trim-end-time" class="mono-readout tabular-nums">00:00</span>
+              </div>
+            </div>
+
+            <div class="play-transport">
+              <button id="skip-back-btn" type="button" aria-label="Rewind 5 seconds" class="btn-icon btn-icon-sm">
+                <svg class="studio-icon icon-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><text x="12" y="15.5" text-anchor="middle" font-size="8" font-weight="700" stroke="none" fill="currentColor">5</text></svg>
+              </button>
+              <button id="play-pause-btn" type="button" aria-label="Play or pause take" class="btn-play">
+                <svg id="play-pause-icon" data-icon="play" class="studio-icon icon-28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="7 5 19 12 7 19 7 5"/></svg>
+              </button>
+              <button id="skip-fwd-btn" type="button" aria-label="Forward 5 seconds" class="btn-icon btn-icon-sm">
+                <svg class="studio-icon icon-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><text x="12" y="15.5" text-anchor="middle" font-size="8" font-weight="700" stroke="none" fill="currentColor">5</text></svg>
+              </button>
+            </div>
+          </section>
+
+          <!-- Post-Take Editable Accompaniment Metadata -->
+          <section id="edit-acc-card" aria-label="Post-take accompaniment tuning" class="card">
+            <div class="row-between">
+              <h2 class="section-title">Accompaniment Stem</h2>
+              <span id="edit-acc-summary" class="mono-accent tabular-nums">C# • Pa • Teentaal 96 BPM</span>
+            </div>
+
+            <div class="edit-acc-grid">
+              <div class="edit-acc-field">
+                <div class="row-between">
+                  <span class="label-sm">Tanpura</span>
+                  <button id="edit-tanpura-toggle" type="button" role="switch" aria-checked="true" aria-label="Post-take Tanpura power" class="toggle-switch" style="transform: scale(0.82); transform-origin: right center;">
+                    <span class="toggle-thumb"></span>
+                  </button>
+                </div>
+                <div class="row-inline">
+                  <select id="edit-sa-select" aria-label="Post-take Sa pitch" class="studio-select" style="flex: 1;">
+                    <option value="C">C</option>
+                    <option value="C#" selected>C#</option>
+                    <option value="D">D</option>
+                    <option value="D#">D#</option>
+                    <option value="E">E</option>
+                    <option value="F">F</option>
+                    <option value="F#">F#</option>
+                    <option value="G">G</option>
+                    <option value="G#">G#</option>
+                    <option value="A">A</option>
+                    <option value="A#">A#</option>
+                    <option value="B">B</option>
+                  </select>
+                  <select id="edit-string-select" aria-label="Post-take first string" class="studio-select" style="flex: 1;">
+                    <option value="Pa" selected>Pa</option>
+                    <option value="Ma">Ma</option>
+                    <option value="Ni">Ni</option>
+                    <option value="Sa">Sa</option>
+                  </select>
+                </div>
+                <div class="row-between">
+                  <span class="label-sm">Cents</span>
+                  <div class="stepper">
+                    <button id="edit-cents-minus" type="button" aria-label="Decrease post-take cents" class="stepper-btn">
+                      <svg class="studio-icon icon-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    </button>
+                    <span id="edit-cents-readout" class="mono-readout tabular-nums">+0 ct</span>
+                    <button id="edit-cents-plus" type="button" aria-label="Increase post-take cents" class="stepper-btn">
+                      <svg class="studio-icon icon-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    </button>
+                  </div>
+                </div>
+                <div class="row-inline">
+                  <span class="label-sm">Vol</span>
+                  <input id="edit-tanpura-vol" type="range" min="0" max="100" value="72" aria-label="Post-take Tanpura volume" class="studio-slider">
+                  <span id="edit-tanpura-vol-readout" class="mono-muted tabular-nums">72%</span>
+                </div>
+              </div>
+
+              <div class="edit-acc-field">
+                <div class="row-between">
+                  <span class="label-sm">Tabla</span>
+                  <button id="edit-tabla-toggle" type="button" role="switch" aria-checked="true" aria-label="Post-take Tabla power" class="toggle-switch" style="transform: scale(0.82); transform-origin: right center;">
+                    <span class="toggle-thumb"></span>
+                  </button>
+                </div>
+                <select id="edit-taal-select" aria-label="Post-take Taal" class="studio-select">
+                  <option value="Teentaal" selected>Teentaal (16)</option>
+                  <option value="Jhaptaal">Jhaptaal (10)</option>
+                  <option value="Ektaal">Ektaal (12)</option>
+                  <option value="Rupak">Rupak (7)</option>
+                  <option value="Dadra">Dadra (6)</option>
+                  <option value="Keherwa">Keherwa (8)</option>
+                </select>
+                <div class="row-inline">
+                  <span class="label-sm">BPM</span>
+                  <input id="edit-bpm-slider" type="range" min="40" max="240" value="96" aria-label="Post-take Laya BPM" class="studio-slider">
+                  <span id="edit-bpm-readout" class="mono-muted tabular-nums">96</span>
+                </div>
+                <div class="row-inline">
+                  <span class="label-sm">Vol</span>
+                  <input id="edit-tabla-vol" type="range" min="0" max="100" value="65" aria-label="Post-take Tabla volume" class="studio-slider">
+                  <span id="edit-tabla-vol-readout" class="mono-muted tabular-nums">65%</span>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Right Column: Cleanup, Presets, Stem Balance & Export -->
+        <div class="stage-col">
+          <section aria-label="One-tap cleanup and presets" class="section-block">
+            <div class="noise-card" id="noise-card-row">
+              <div class="section-block" style="gap: 4px;">
+                <span class="section-title">Background Noise Removal</span>
+                <span id="noise-desc" class="body-sm">85 Hz rumble + adaptive hiss reduction</span>
+              </div>
+              <button id="noise-toggle" type="button" role="switch" aria-checked="true" aria-describedby="noise-desc" class="toggle-switch">
+                <span class="toggle-thumb"></span>
+              </button>
+            </div>
+
+            <div class="section-block" style="gap: 6px;">
+              <span class="label-sm" style="padding: 0 4px;">Acoustic Polish</span>
+              <div id="preset-list" class="pill-scroll no-scrollbar" role="group" aria-label="Acoustic presets">
+                <button type="button" data-preset="Raw Acoustic" aria-pressed="false" class="pill-btn preset-pill">Raw Acoustic</button>
+                <button type="button" data-preset="Intimate Baithak" aria-pressed="true" class="pill-btn preset-pill">Intimate Baithak</button>
+                <button type="button" data-preset="Concert Hall" aria-pressed="false" class="pill-btn preset-pill">Concert Hall</button>
+                <button type="button" data-preset="Crisp Bansuri" aria-pressed="false" class="pill-btn preset-pill">Crisp Bansuri</button>
+                <button type="button" data-preset="Warm Classical Vocal" aria-pressed="false" class="pill-btn preset-pill">Warm Classical Vocal</button>
+              </div>
+            </div>
+          </section>
+
+          <section aria-label="Stem mix balance" class="card">
+            <div class="row-between">
+              <h2 class="section-title">Stem Mix Balance</h2>
+              <span class="body-sm">Post-take rebalance</span>
+            </div>
+
+            <label class="section-block" style="gap: 6px;">
+              <div class="row-between">
+                <span class="label-md">Vocal / Instrument Mic</span>
+                <span id="mic-stem-readout" class="mono-accent tabular-nums">88%</span>
+              </div>
+              <input id="mic-stem-slider" type="range" min="0" max="100" value="88" class="studio-slider">
+            </label>
+
+            <label class="section-block" style="gap: 6px;">
+              <div class="row-between">
+                <span class="label-md">Tanpura &amp; Tabla</span>
+                <span id="acc-stem-readout" class="mono-accent tabular-nums">64%</span>
+              </div>
+              <input id="acc-stem-slider" type="range" min="0" max="100" value="64" class="studio-slider">
+            </label>
+          </section>
+
+          <footer class="split-12" style="padding-top: 4px; margin-top: auto;">
+            <button id="new-take-btn" type="button" class="btn-secondary col-5">
+              <svg class="studio-icon icon-18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+              <span>New Take</span>
+            </button>
+            <button id="export-btn" type="button" class="btn-primary col-7">
+              <svg class="studio-icon icon-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><polyline points="8 7 12 3 16 7"/><path d="M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg>
+              <span id="export-label">Export WAV / MP3</span>
+            </button>
+          </footer>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- EXPORT & SHARE SHEET -->
+  <div id="export-backdrop" class="sheet-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="export-sheet-title">
+    <div id="export-sheet" class="export-sheet">
+      <div class="row-between">
+        <div>
+          <h2 id="export-sheet-title" class="section-title" style="font-size: 17px;">Export &amp; Share Master</h2>
+          <p id="export-take-summary" class="body-sm" style="margin: 4px 0 0;">Take 01 • C# Teentaal • Intimate Baithak</p>
+        </div>
+        <button id="export-close-btn" type="button" aria-label="Close export sheet" class="btn-icon btn-icon-sm">
+          <svg class="studio-icon icon-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="format-grid" role="group" aria-label="Export format">
+        <button type="button" data-format="wav" aria-pressed="true" class="format-card export-format-btn">
+          <span class="format-card-title">24-bit WAV</span>
+          <span class="format-card-sub">48 kHz Lossless PCM</span>
+        </button>
+        <button type="button" data-format="mp3" aria-pressed="false" class="format-card export-format-btn">
+          <span class="format-card-title">MP3 Audio</span>
+          <span class="format-card-sub">320 kbps High Quality</span>
+        </button>
+      </div>
+
+      <div id="export-progress-wrap" class="section-block" style="gap: 6px;" hidden>
+        <div class="row-between">
+          <span id="export-status-text" class="body-sm">Rendering stems...</span>
+          <span id="export-pct-text" class="mono-accent tabular-nums">0%</span>
+        </div>
+        <div class="progress-track">
+          <div id="export-progress-bar" class="progress-fill"></div>
+        </div>
+      </div>
+
+      <div class="split-12">
+        <button id="export-download-btn" type="button" class="btn-secondary col-6">
+          <svg class="studio-icon icon-18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Save File</span>
+        </button>
+        <button id="export-share-btn" type="button" class="btn-primary col-6">
+          <svg class="studio-icon icon-18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          <span>Share</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Non-blocking status toast -->
+  <div id="studio-toast" class="studio-toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="vendor/lame.min.js"></script>
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>

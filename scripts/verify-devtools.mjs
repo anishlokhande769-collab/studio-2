@@ -1,0 +1,280 @@
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { spawn } from 'node:child_process';
+
+const root = process.cwd();
+const mimeTypes = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+};
+
+const server = http.createServer((req, res) => {
+  const urlPath = (req.url || '/').split('?')[0];
+  const relPath = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
+  const fullPath = path.resolve(root, relPath);
+  if (!fullPath.startsWith(root) || !fs.existsSync(fullPath) || fs.statSync(fullPath).isDirectory()) {
+    res.writeHead(404);
+    res.end('Not found');
+    return;
+  }
+  const ext = path.extname(fullPath);
+  res.writeHead(200, { 'Content-Type': mimeTypes[ext] || 'application/octet-stream' });
+  fs.createReadStream(fullPath).pipe(res);
+});
+
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const { port } = server.address();
+const baseUrl = `http://127.0.0.1:${port}/`;
+
+const chromePath = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'studio2-cdp-'));
+const debugPort = 9224;
+
+const chrome = spawn(chromePath, [
+  '--headless=new',
+  `--remote-debugging-port=${debugPort}`,
+  `--user-data-dir=${userDataDir}`,
+  '--no-first-run',
+  '--no-default-browser-check',
+  '--autoplay-policy=no-user-gesture-required',
+  baseUrl,
+], { stdio: 'ignore' });
+
+async function waitForCdpTarget() {
+  for (let i = 0; i < 40; i += 1) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
+      const targets = await res.json();
+      const page = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl);
+      if (page) return page.webSocketDebuggerUrl;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error('Timed out waiting for Chrome DevTools target');
+}
+
+let ws;
+try {
+  const wsUrl = await waitForCdpTarget();
+  ws = new WebSocket(wsUrl);
+  await new Promise((resolve, reject) => {
+    ws.addEventListener('open', resolve, { once: true });
+    ws.addEventListener('error', reject, { once: true });
+  });
+
+  let nextId = 1;
+  const pending = new Map();
+  const consoleErrors = [];
+  const exceptions = [];
+
+  ws.addEventListener('message', (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.id && pending.has(msg.id)) {
+      const { resolve, reject } = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) reject(new Error(msg.error.message));
+      else resolve(msg.result);
+    } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
+      consoleErrors.push(msg.params.args.map((a) => a.value ?? a.description).join(' '));
+    } else if (msg.method === 'Runtime.exceptionThrown') {
+      exceptions.push(msg.params.exceptionDetails.text || 'Uncaught exception');
+    }
+  });
+
+  const cdp = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve, reject });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+
+  await cdp('Runtime.enable');
+  await cdp('Page.enable');
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 2,
+    mobile: true,
+  });
+
+  await new Promise((r) => setTimeout(r, 600));
+
+  const evalJs = async (expression) => {
+    const res = await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (res.exceptionDetails) {
+      throw new Error(`Eval failed: ${res.exceptionDetails.text}`);
+    }
+    return res.result.value;
+  };
+
+  const report = await evalJs(`(() => {
+    const summary = {};
+    summary.title = document.title;
+    summary.bg = getComputedStyle(document.body).backgroundColor;
+    summary.mobileOverflow = document.documentElement.scrollWidth > window.innerWidth;
+
+    // Test Output route toggle inline SVG swap
+    const outIconEl = document.getElementById('output-status-icon');
+    const beforeIcon = outIconEl.dataset.icon;
+    document.getElementById('output-status-btn').click();
+    summary.outputIconToggled = beforeIcon + '->' + outIconEl.dataset.icon;
+    document.getElementById('output-status-btn').click();
+
+    // Check inline SVGs render with non-zero bounding boxes on visible elements
+    const visibleSvgs = Array.from(document.querySelectorAll('#panel-record svg.studio-icon, header svg.studio-icon'));
+    summary.visibleSvgCount = visibleSvgs.length;
+    summary.allVisibleSvgsSized = visibleSvgs.every((s) => {
+      const r = s.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+
+    // Test Record Tab: Tanpura controls
+    document.querySelector('.sa-pill[data-note="D#"]').click();
+    document.getElementById('cents-plus').click();
+    document.querySelector('.string-pill[data-string="Ma"]').click();
+    const tVol = document.getElementById('tanpura-vol');
+    tVol.value = '80';
+    tVol.dispatchEvent(new Event('input', { bubbles: true }));
+    summary.tanpuraSummary = document.getElementById('tanpura-summary').textContent.trim();
+
+    // Test Tabla controls
+    document.querySelector('.taal-pill[data-taal="Rupak"]').click();
+    const laya = document.getElementById('laya-slider');
+    laya.value = '112';
+    laya.dispatchEvent(new Event('input', { bubbles: true }));
+    summary.tablaSummary = document.getElementById('tabla-summary').textContent.trim();
+
+    // Toggle Tanpura & Tabla power off then back on
+    document.getElementById('tanpura-toggle').click();
+    summary.tanpuraDimmed = document.getElementById('tanpura-controls').classList.contains('is-dimmed');
+    document.getElementById('tanpura-toggle').click();
+
+    // Switch to Edit & Polish tab
+    document.getElementById('tab-edit').click();
+    summary.editVisible = !document.getElementById('panel-edit').hidden;
+    summary.recordHidden = document.getElementById('panel-record').hidden;
+
+    // Test Noise removal toggle, 5 presets, trim handles, stem sliders, post-take accompaniment
+    document.getElementById('noise-toggle').click();
+    summary.noiseAfterToggle = document.getElementById('noise-toggle').getAttribute('aria-checked');
+    document.getElementById('noise-toggle').click();
+
+    const presetNames = ['Raw Acoustic', 'Intimate Baithak', 'Concert Hall', 'Crisp Bansuri', 'Warm Classical Vocal'];
+    presetNames.forEach((name) => {
+      document.querySelector('.preset-pill[data-preset="' + name + '"]').click();
+    });
+    summary.activePreset = document.querySelector('.preset-pill[aria-pressed="true"]').dataset.preset;
+
+    const trimStart = document.getElementById('trim-start');
+    trimStart.value = '15';
+    trimStart.dispatchEvent(new Event('input', { bubbles: true }));
+    const trimEnd = document.getElementById('trim-end');
+    trimEnd.value = '85';
+    trimEnd.dispatchEvent(new Event('input', { bubbles: true }));
+    summary.trimMasks = [
+      document.getElementById('trim-left-mask').style.width,
+      document.getElementById('trim-right-mask').style.width,
+    ];
+
+    const micSlider = document.getElementById('mic-stem-slider');
+    micSlider.value = '92';
+    micSlider.dispatchEvent(new Event('input', { bubbles: true }));
+    const accSlider = document.getElementById('acc-stem-slider');
+    accSlider.value = '55';
+    accSlider.dispatchEvent(new Event('input', { bubbles: true }));
+    summary.stemReadouts = [
+      document.getElementById('mic-stem-readout').textContent.trim(),
+      document.getElementById('acc-stem-readout').textContent.trim(),
+    ];
+
+    // Post-take accompaniment editability
+    const editSa = document.getElementById('edit-sa-select');
+    editSa.value = 'G';
+    editSa.dispatchEvent(new Event('change', { bubbles: true }));
+    summary.syncedRecordSummary = document.getElementById('tanpura-summary').textContent.trim();
+
+    // Test Export & Share Sheet UI (click without take shows toast cleanly without errors)
+    document.getElementById('export-btn').click();
+    summary.toastText = document.getElementById('studio-toast').textContent.trim();
+
+    return summary;
+  })()`);
+
+  // Also test real OfflineAudioContext + Accompaniment + Polish + 24-bit WAV + MP3 encode in browser engine
+  const audioExportOk = await evalJs(`(async () => {
+    const { AccompanimentEngine } = await import('/src/audio/accompaniment-engine.js');
+    const { renderMasterMixdown, encodeWav24, encodeMp3 } = await import('/src/native/export-bridge.js');
+    const acc = new AccompanimentEngine({ sa: 'C#', taal: 'Teentaal', bpm: 96 });
+    const sr = 48000;
+    const samples = new Float32Array(sr);
+    for (let i = 0; i < sr; i += 1) {
+      samples[i] = Math.sin((2 * Math.PI * 330 * i) / sr) * 0.3;
+    }
+    const take = {
+      id: 't1',
+      title: 'Take 01',
+      sampleRate: sr,
+      micSamples: samples,
+      durationSec: 1.0,
+      accompanimentMeta: acc.getParams(),
+    };
+    const buf = await renderMasterMixdown(take, {
+      noiseRemoval: true,
+      preset: 'Intimate Baithak',
+      trimStartPct: 0,
+      trimEndPct: 100,
+      micVolume: 88,
+      accVolume: 64,
+    }, acc);
+    const wav = encodeWav24(buf);
+    const mp3 = encodeMp3(buf);
+    return { channels: buf.numberOfChannels, sr: buf.sampleRate, wavSize: wav.size, mp3Size: mp3.size };
+  })()`);
+
+  // Check Desktop viewport overflow too
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 1280,
+    height: 800,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await new Promise((r) => setTimeout(r, 150));
+  const desktopOverflow = await evalJs('document.documentElement.scrollWidth > window.innerWidth');
+
+  assert.equal(consoleErrors.length, 0, `Console errors: ${consoleErrors.join('; ')}`);
+  assert.equal(exceptions.length, 0, `Uncaught exceptions: ${exceptions.join('; ')}`);
+  assert.equal(report.bg, 'rgb(13, 17, 23)');
+  assert.ok(report.visibleSvgCount >= 10, 'Expected inline SVGs rendered');
+  assert.equal(report.allVisibleSvgsSized, true, 'All visible SVGs must have non-zero dimensions');
+  assert.ok(report.outputIconToggled === 'headphones->speaker' || report.outputIconToggled === 'speaker->headphones');
+  assert.equal(report.mobileOverflow, false, 'Mobile viewport has horizontal overflow');
+  assert.equal(desktopOverflow, false, 'Desktop viewport has horizontal overflow');
+  assert.equal(report.tanpuraSummary, 'D# +5ct • Ma');
+  assert.equal(report.tablaSummary, 'Rupak • 112 BPM');
+  assert.equal(report.tanpuraDimmed, true);
+  assert.equal(report.editVisible, true);
+  assert.equal(report.recordHidden, true);
+  assert.equal(report.noiseAfterToggle, 'false');
+  assert.equal(report.activePreset, 'Warm Classical Vocal');
+  assert.deepEqual(report.trimMasks, ['15%', '15%']);
+  assert.deepEqual(report.stemReadouts, ['92%', '55%']);
+  assert.equal(report.syncedRecordSummary, 'G +5ct • Ma');
+  assert.equal(report.toastText, 'Record a take before exporting.');
+  assert.equal(audioExportOk.channels, 2);
+  assert.equal(audioExportOk.sr, 48000);
+  assert.ok(audioExportOk.wavSize > 44);
+  assert.ok(audioExportOk.mp3Size > 1000);
+
+  console.log('Chrome DevTools verification PASSED:', JSON.stringify({ ...report, desktopOverflow, audioExportOk }));
+} finally {
+  try { ws?.close(); } catch {}
+  try { chrome.kill(); } catch {}
+  server.close();
+  await new Promise((r) => setTimeout(r, 250));
+  try { fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+}

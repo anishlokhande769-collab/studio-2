@@ -1,0 +1,7 @@
+node_modules/
+www/
+android/app/build/
+android/.gradle/
+stitch_indian_classical_studio_app/
+*.apk
+.DS_Store
