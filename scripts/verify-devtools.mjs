@@ -12,6 +12,7 @@ const mimeTypes = {
   '.js': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
+  '.wav': 'audio/wav',
 };
 
 const server = http.createServer((req, res) => {
@@ -192,11 +193,21 @@ try {
       document.getElementById('acc-stem-readout').textContent.trim(),
     ];
 
-    // Post-take accompaniment editability
+    // Post-take accompaniment editability + bidirectional volume sync
     const editSa = document.getElementById('edit-sa-select');
     editSa.value = 'G';
     editSa.dispatchEvent(new Event('change', { bubbles: true }));
     summary.syncedRecordSummary = document.getElementById('tanpura-summary').textContent.trim();
+
+    const editTanpuraVol = document.getElementById('edit-tanpura-vol');
+    editTanpuraVol.value = '42';
+    editTanpuraVol.dispatchEvent(new Event('input', { bubbles: true }));
+    summary.syncedRecordTanpuraVol = document.getElementById('tanpura-vol').value;
+
+    const editTablaVol = document.getElementById('edit-tabla-vol');
+    editTablaVol.value = '58';
+    editTablaVol.dispatchEvent(new Event('input', { bubbles: true }));
+    summary.syncedRecordTablaVol = document.getElementById('tabla-vol').value;
 
     // Test Export & Share Sheet UI (click without take shows toast cleanly without errors)
     document.getElementById('export-btn').click();
@@ -205,11 +216,14 @@ try {
     return summary;
   })()`);
 
-  // Also test real OfflineAudioContext + Accompaniment + Polish + 24-bit WAV + MP3 encode in browser engine
+  // Also test real sample loading + live gain nodes + OfflineAudioContext mixdown in browser engine
   const audioExportOk = await evalJs(`(async () => {
     const { AccompanimentEngine } = await import('/src/audio/accompaniment-engine.js');
     const { renderMasterMixdown, encodeWav24, encodeMp3 } = await import('/src/native/export-bridge.js');
     const acc = new AccompanimentEngine({ sa: 'C#', taal: 'Teentaal', bpm: 96 });
+    await acc.loadSamples();
+    acc.setTanpuraVolume(50);
+    acc.setTablaVolume(75);
     const sr = 48000;
     const samples = new Float32Array(sr);
     for (let i = 0; i < sr; i += 1) {
@@ -233,7 +247,14 @@ try {
     }, acc);
     const wav = encodeWav24(buf);
     const mp3 = encodeMp3(buf);
-    return { channels: buf.numberOfChannels, sr: buf.sampleRate, wavSize: wav.size, mp3Size: mp3.size };
+    return {
+      loadedSamples: acc.buffers.size,
+      hasGainNodes: Boolean(acc.tanpuraGainNode && acc.tablaGainNode),
+      channels: buf.numberOfChannels,
+      sr: buf.sampleRate,
+      wavSize: wav.size,
+      mp3Size: mp3.size,
+    };
   })()`);
 
   // Check Desktop viewport overflow too
@@ -264,7 +285,11 @@ try {
   assert.deepEqual(report.trimMasks, ['15%', '15%']);
   assert.deepEqual(report.stemReadouts, ['92%', '55%']);
   assert.equal(report.syncedRecordSummary, 'G +5ct • Ma');
+  assert.equal(report.syncedRecordTanpuraVol, '42');
+  assert.equal(report.syncedRecordTablaVol, '58');
   assert.equal(report.toastText, 'Record a take before exporting.');
+  assert.equal(audioExportOk.loadedSamples, 14);
+  assert.equal(audioExportOk.hasGainNodes, true);
   assert.equal(audioExportOk.channels, 2);
   assert.equal(audioExportOk.sr, 48000);
   assert.ok(audioExportOk.wavSize > 44);

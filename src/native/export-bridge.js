@@ -46,7 +46,13 @@ export async function renderMasterMixdown(take, editState, accompanimentEngine, 
   const accGain = offlineCtx.createGain();
   accGain.gain.value = (editState.accVolume / 100) * 0.95;
   accGain.connect(masterBus);
-  accompanimentEngine.renderOffline(offlineCtx, accGain, outDuration, trimStartSec, take.accompanimentMeta);
+  await accompanimentEngine.renderOffline(
+    offlineCtx,
+    outDuration,
+    take.accompanimentMeta,
+    accGain,
+    trimStartSec
+  );
 
   onProgress?.(40, 'Mixing 48 kHz master...');
   const renderedBuffer = await offlineCtx.startRendering();

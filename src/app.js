@@ -58,6 +58,9 @@ function setPillGroupActive(selector, matchAttr, value) {
   const capture = new CaptureEngine(accompaniment);
   const player = new PolishPlayer(accompaniment);
 
+  // Pre-fetch offline 48 kHz WAV sample buffers immediately on startup
+  accompaniment.preloadRawSamples().catch(() => {});
+
   let activeTab = 'record';
   let currentTake = null;
   let takeCounter = 0;
@@ -270,7 +273,8 @@ function setPillGroupActive(selector, matchAttr, value) {
   });
 
   $('tanpura-vol').addEventListener('input', (e) => {
-    applyAccompanimentChange({ tanpuraVol: Number(e.target.value) });
+    accompaniment.setTanpuraVolume(e.target.value);
+    syncAccompanimentUI();
   });
 
   document.querySelectorAll('.taal-pill').forEach((btn) => {
@@ -284,7 +288,8 @@ function setPillGroupActive(selector, matchAttr, value) {
   });
 
   $('tabla-vol').addEventListener('input', (e) => {
-    applyAccompanimentChange({ tablaVol: Number(e.target.value) });
+    accompaniment.setTablaVolume(e.target.value);
+    syncAccompanimentUI();
   });
 
   // --- Post-Take Edit Accompaniment Controls ---
@@ -307,7 +312,8 @@ function setPillGroupActive(selector, matchAttr, value) {
     applyAccompanimentChange({ cents: Math.min(50, accompaniment.params.cents + 5) });
   });
   $('edit-tanpura-vol').addEventListener('input', (e) => {
-    applyAccompanimentChange({ tanpuraVol: Number(e.target.value) });
+    accompaniment.setTanpuraVolume(e.target.value);
+    syncAccompanimentUI();
   });
   $('edit-taal-select').addEventListener('change', (e) => {
     applyAccompanimentChange({ taal: e.target.value });
@@ -316,7 +322,8 @@ function setPillGroupActive(selector, matchAttr, value) {
     applyAccompanimentChange({ bpm: Number(e.target.value) });
   });
   $('edit-tabla-vol').addEventListener('input', (e) => {
-    applyAccompanimentChange({ tablaVol: Number(e.target.value) });
+    accompaniment.setTablaVolume(e.target.value);
+    syncAccompanimentUI();
   });
 
   // --- Recording Transport & Live Meter ---

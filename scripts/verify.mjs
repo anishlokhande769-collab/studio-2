@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-import { getSaFrequency, TAAL_PATTERNS, FIRST_STRING_RATIOS } from '../src/audio/accompaniment-engine.js';
+import { getSaFrequency, TAAL_PATTERNS, FIRST_STRING_RATIOS, SAMPLE_MANIFEST } from '../src/audio/accompaniment-engine.js';
 import { processNoiseRemoval, STUDIO_PRESETS, computeWaveformPeaks } from '../src/audio/polish-dsp.js';
 import { encodeWav24 } from '../src/native/export-bridge.js';
 
@@ -17,6 +17,7 @@ const jsFiles = [
   'src/audio/polish-dsp.js',
   'src/native/export-bridge.js',
   'scripts/build-www.mjs',
+  'scripts/generate-samples.mjs',
 ];
 for (const file of jsFiles) {
   execFileSync(process.execPath, ['--check', path.join(root, file)], { stdio: 'pipe' });
@@ -43,6 +44,18 @@ assert.ok(getSaFrequency('C#', -50) < getSaFrequency('C#', 0), '-50 cents must l
 assert.deepEqual(Object.keys(FIRST_STRING_RATIOS), ['Pa', 'Ma', 'Ni', 'Sa']);
 assert.deepEqual(Object.keys(TAAL_PATTERNS), ['Teentaal', 'Jhaptaal', 'Ektaal', 'Rupak', 'Dadra', 'Keherwa']);
 assert.equal(STUDIO_PRESETS.length, 5);
+
+// Verify all 14 offline 48 kHz WAV samples exist with valid RIFF/WAVE headers
+const sampleEntries = Object.entries(SAMPLE_MANIFEST);
+assert.equal(sampleEntries.length, 14, 'Expected 14 Tanpura & Tabla samples');
+for (const [, relPath] of sampleEntries) {
+  const full = path.join(root, relPath);
+  assert.ok(fs.existsSync(full), `Missing sample file: ${relPath}`);
+  const buf = fs.readFileSync(full);
+  assert.equal(buf.toString('ascii', 0, 4), 'RIFF', `Invalid RIFF header: ${relPath}`);
+  assert.equal(buf.readUInt32LE(24), 48000, `Sample rate must be 48000 Hz: ${relPath}`);
+}
+console.log(`Offline 48 kHz WAV sample pack OK (${sampleEntries.length} files).`);
 
 // Synthetic 440 Hz tone + quiet hiss tail noise-reduction check
 const sr = 48000;

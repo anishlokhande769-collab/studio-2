@@ -1,15 +1,15 @@
-// Pure Just-Intonation Tanpura + 6-Taal Tabla Engine with Warm Speaker EQ
+// Sample-Based Just-Intonation Tanpura + 6-Taal Tabla Engine with Warm Speaker EQ
 
 export const SA_NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+export const REF_SA_HZ = 261.6256; // C4 reference pitch of bundled WAV samples
 
 export const FIRST_STRING_RATIOS = {
-  Pa: 0.75,      // Mandra Pancham (3/2 * 1/2)
-  Ma: 2 / 3,     // Mandra Shuddha Madhyam (4/3 * 1/2)
-  Ni: 15 / 16,   // Mandra Shuddha Nishad (15/8 * 1/2)
-  Sa: 1.0,       // Madhya Shadaj
+  Pa: 0.75,
+  Ma: 2 / 3,
+  Ni: 15 / 16,
+  Sa: 1.0,
 };
 
-// Authentic bol cycles per Taal (supports sub-beat arrays like ['Ti','Ra','Ki','Ta'])
 export const TAAL_PATTERNS = {
   Teentaal: [
     'Dha', 'Dhin', 'Dhin', 'Dha',
@@ -46,25 +46,56 @@ export const TAAL_PATTERNS = {
   ],
 };
 
+export const SAMPLE_MANIFEST = {
+  'tanpura-pa': 'assets/samples/tanpura-pa.wav',
+  'tanpura-ma': 'assets/samples/tanpura-ma.wav',
+  'tanpura-ni': 'assets/samples/tanpura-ni.wav',
+  'tanpura-sa-mid': 'assets/samples/tanpura-sa-mid.wav',
+  'tanpura-sa-low': 'assets/samples/tanpura-sa-low.wav',
+  'bol-na': 'assets/samples/bol-na.wav',
+  'bol-tin': 'assets/samples/bol-tin.wav',
+  'bol-tun': 'assets/samples/bol-tun.wav',
+  'bol-ge': 'assets/samples/bol-ge.wav',
+  'bol-dha': 'assets/samples/bol-dha.wav',
+  'bol-dhin': 'assets/samples/bol-dhin.wav',
+  'bol-ti': 'assets/samples/bol-ti.wav',
+  'bol-te': 'assets/samples/bol-te.wav',
+  'bol-kat': 'assets/samples/bol-kat.wav',
+};
+
+const BOL_TO_SAMPLE_KEY = {
+  Dha: 'bol-dha',
+  Dhin: 'bol-dhin',
+  Dhi: 'bol-dhin',
+  Na: 'bol-na',
+  Ta: 'bol-na',
+  Tin: 'bol-tin',
+  Tun: 'bol-tun',
+  Tu: 'bol-tun',
+  Ge: 'bol-ge',
+  Ghe: 'bol-ge',
+  Ti: 'bol-ti',
+  Te: 'bol-te',
+  Ra: 'bol-te',
+  Ki: 'bol-te',
+  Ka: 'bol-kat',
+  Ke: 'bol-kat',
+  Kat: 'bol-kat',
+};
+
+const STRING_TO_SAMPLE_KEY = {
+  Pa: 'tanpura-pa',
+  Ma: 'tanpura-ma',
+  Ni: 'tanpura-ni',
+  Sa: 'tanpura-sa-mid',
+};
+
 /** Compute middle-octave Sa frequency in Hz from note name and [-50, +50] cents. */
 export function getSaFrequency(noteName = 'C#', cents = 0) {
   const idx = Math.max(0, SA_NOTES.indexOf(noteName));
-  // C4 = 261.6256 Hz keeps Tanpura + Tabla clearly audible on phone speakers and headphones
   const semitoneFromA4 = idx - 9;
   const baseHz = 440 * Math.pow(2, semitoneFromA4 / 12);
   return baseHz * Math.pow(2, cents / 1200);
-}
-
-/** Build a rich jawari-like harmonic waveform for Tanpura strings. */
-function createTanpuraWave(ctx) {
-  const harmonics = 18;
-  const real = new Float32Array(harmonics);
-  const imag = new Float32Array(harmonics);
-  for (let n = 1; n < harmonics; n += 1) {
-    // Rich odd/even overtone taper inspired by curved bridge (jawari) bloom
-    imag[n] = (1 / Math.pow(n, 0.85)) * (n % 2 === 0 ? 0.72 : 1.0);
-  }
-  return ctx.createPeriodicWave(real, imag, { disableNormalization: false });
 }
 
 /** Build speaker-friendly accompaniment bus: 3.4 kHz -5.5 dB high-shelf + 7.5 kHz low-pass. */
@@ -87,7 +118,7 @@ export function createAccompanimentBus(ctx, destination) {
   safetyLimiter.release.value = 0.12;
 
   const masterGain = ctx.createGain();
-  masterGain.gain.value = 0.88;
+  masterGain.gain.value = 0.9;
 
   highShelf.connect(lowPass);
   lowPass.connect(safetyLimiter);
@@ -97,158 +128,22 @@ export function createAccompanimentBus(ctx, destination) {
   return { input: highShelf, masterGain };
 }
 
-/** Schedule a single Tanpura string pluck at exact AudioContext time. */
-function scheduleTanpuraPluck(ctx, targetNode, wave, freqHz, when, durationSec = 5.0, level = 0.24) {
-  const osc = ctx.createOscillator();
-  osc.setPeriodicWave(wave);
-  osc.frequency.setValueAtTime(freqHz, when);
+function scheduleBufferPlay(ctx, targetNode, buffer, when, playbackRate = 1.0, gainScale = 1.0, maxDuration = null) {
+  if (!buffer) return;
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  src.playbackRate.setValueAtTime(playbackRate, when);
 
-  // Subtle jawari brightness bloom shortly after pluck
-  const filter = ctx.createBiquadFilter();
-  filter.type = 'lowpass';
-  filter.Q.value = 1.6;
-  filter.frequency.setValueAtTime(Math.max(550, freqHz * 2.2), when);
-  filter.frequency.exponentialRampToValueAtTime(Math.max(1400, freqHz * 6.5), when + 0.45);
-  filter.frequency.exponentialRampToValueAtTime(Math.max(700, freqHz * 2.6), when + durationSec * 0.9);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(gainScale, when);
+  src.connect(g);
+  g.connect(targetNode);
 
-  const env = ctx.createGain();
-  env.gain.setValueAtTime(0.0001, when);
-  env.gain.linearRampToValueAtTime(level, when + 0.075);
-  env.gain.exponentialRampToValueAtTime(level * 0.42, when + 1.4);
-  env.gain.exponentialRampToValueAtTime(0.0001, when + durationSec);
-
-  osc.connect(filter);
-  filter.connect(env);
-  env.connect(targetNode);
-
-  osc.start(when);
-  osc.stop(when + durationSec + 0.05);
-}
-
-/** Schedule an authentic Dayan/Bayan Tabla stroke pitch-synced to Sa. */
-function scheduleTablaBol(ctx, targetNode, noiseBuffer, bol, saHz, when, isSam = false) {
-  const accent = isSam ? 1.18 : 1.0;
-
-  const playDayan = (open = true, gainScale = 1.0) => {
-    const osc1 = ctx.createOscillator();
-    const osc2 = ctx.createOscillator();
-    osc1.type = 'sine';
-    osc2.type = 'triangle';
-    osc1.frequency.setValueAtTime(saHz * 1.01, when);
-    osc1.frequency.exponentialRampToValueAtTime(saHz, when + 0.045);
-    osc2.frequency.setValueAtTime(saHz * 1.99, when);
-
-    const g1 = ctx.createGain();
-    const decay = open ? 0.36 : 0.095;
-    g1.gain.setValueAtTime(0.0001, when);
-    g1.gain.linearRampToValueAtTime(0.32 * accent * gainScale, when + 0.004);
-    g1.gain.exponentialRampToValueAtTime(0.0001, when + decay);
-
-    const g2 = ctx.createGain();
-    g2.gain.setValueAtTime(0.0001, when);
-    g2.gain.linearRampToValueAtTime(0.14 * accent * gainScale, when + 0.003);
-    g2.gain.exponentialRampToValueAtTime(0.0001, when + decay * 0.65);
-
-    osc1.connect(g1);
-    osc2.connect(g2);
-    g1.connect(targetNode);
-    g2.connect(targetNode);
-
-    osc1.start(when);
-    osc2.start(when);
-    osc1.stop(when + decay + 0.03);
-    osc2.stop(when + decay + 0.03);
-
-    // Crisp rim/kinar transient
-    const noise = ctx.createBufferSource();
-    noise.buffer = noiseBuffer;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = Math.min(4800, saHz * 5.2);
-    bp.Q.value = 2.0;
-
-    const ng = ctx.createGain();
-    ng.gain.setValueAtTime(0.14 * accent * gainScale, when);
-    ng.gain.exponentialRampToValueAtTime(0.0001, when + 0.032);
-
-    noise.connect(bp);
-    bp.connect(ng);
-    ng.connect(targetNode);
-    noise.start(when);
-    noise.stop(when + 0.04);
-  };
-
-  const playBayan = (open = true, gainScale = 1.0) => {
-    const bassRoot = Math.max(68, Math.min(118, saHz * 0.33));
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    if (open) {
-      osc.frequency.setValueAtTime(bassRoot * 1.48, when);
-      osc.frequency.exponentialRampToValueAtTime(bassRoot * 0.92, when + 0.14);
-      osc.frequency.linearRampToValueAtTime(bassRoot * 1.06, when + 0.28);
-    } else {
-      osc.frequency.setValueAtTime(bassRoot * 1.7, when);
-      osc.frequency.exponentialRampToValueAtTime(bassRoot * 0.85, when + 0.05);
-    }
-
-    const g = ctx.createGain();
-    const decay = open ? 0.34 : 0.075;
-    g.gain.setValueAtTime(0.0001, when);
-    g.gain.linearRampToValueAtTime((open ? 0.44 : 0.24) * accent * gainScale, when + 0.007);
-    g.gain.exponentialRampToValueAtTime(0.0001, when + decay);
-
-    osc.connect(g);
-    g.connect(targetNode);
-    osc.start(when);
-    osc.stop(when + decay + 0.03);
-  };
-
-  switch (bol) {
-    case 'Dha':
-      playDayan(true, 1.0);
-      playBayan(true, 1.0);
-      break;
-    case 'Dhin':
-    case 'Dhi':
-      playDayan(true, 0.92);
-      playBayan(true, 1.05);
-      break;
-    case 'Na':
-    case 'Ta':
-      playDayan(true, 0.95);
-      break;
-    case 'Tin':
-    case 'Tun':
-    case 'Tu':
-      playDayan(true, 0.85);
-      break;
-    case 'Ge':
-    case 'Ghe':
-      playBayan(true, 0.95);
-      break;
-    case 'Ka':
-    case 'Ke':
-      playBayan(false, 0.8);
-      break;
-    case 'Ti':
-    case 'Te':
-    case 'Ra':
-    case 'Ki':
-      playDayan(false, 0.72);
-      break;
-    default:
-      playDayan(false, 0.65);
+  if (maxDuration !== null && maxDuration > 0) {
+    src.start(when, 0, maxDuration);
+  } else {
+    src.start(when);
   }
-}
-
-function createNoiseBuffer(ctx) {
-  const len = Math.floor(ctx.sampleRate * 0.08);
-  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-  const data = buf.getChannelData(0);
-  for (let i = 0; i < len; i += 1) {
-    data[i] = Math.random() * 2 - 1;
-  }
-  return buf;
 }
 
 export class AccompanimentEngine {
@@ -267,10 +162,13 @@ export class AccompanimentEngine {
     };
     this.ctx = null;
     this.bus = null;
-    this.tanpuraGain = null;
-    this.tablaGain = null;
-    this.tanpuraWave = null;
-    this.noiseBuffer = null;
+    this.tanpuraGainNode = null;
+    this.tablaGainNode = null;
+
+    this.rawBytes = new Map();
+    this.buffers = new Map();
+    this._fetchPromise = null;
+    this._decodePromise = null;
 
     this.isRunning = false;
     this.schedulerId = null;
@@ -281,23 +179,69 @@ export class AccompanimentEngine {
     this.onBeatCallback = null;
   }
 
-  /** Ensure AudioContext and audio graph exist without blocking live playback. */
+  /** Pre-fetch WAV bytes cleanly so decoding is instant when AudioContext starts. */
+  preloadRawSamples() {
+    if (!this._fetchPromise) {
+      this._fetchPromise = Promise.all(
+        Object.entries(SAMPLE_MANIFEST).map(async ([key, url]) => {
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`Failed to load sample ${url} (${res.status})`);
+          this.rawBytes.set(key, await res.arrayBuffer());
+        })
+      );
+    }
+    return this._fetchPromise;
+  }
+
+  /** Ensure AudioContext, gain nodes, and speaker-EQ bus exist. */
   ensureContext(existingCtx = null, destination = null) {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       this.ctx = existingCtx || new AudioCtx({ sampleRate: 48000 });
       this.bus = createAccompanimentBus(this.ctx, destination || this.ctx.destination);
 
-      this.tanpuraGain = this.ctx.createGain();
-      this.tablaGain = this.ctx.createGain();
-      this.tanpuraGain.connect(this.bus.input);
-      this.tablaGain.connect(this.bus.input);
+      this.tanpuraGainNode = this.ctx.createGain();
+      this.tablaGainNode = this.ctx.createGain();
+      this.tanpuraGainNode.connect(this.bus.input);
+      this.tablaGainNode.connect(this.bus.input);
 
-      this.tanpuraWave = createTanpuraWave(this.ctx);
-      this.noiseBuffer = createNoiseBuffer(this.ctx);
       this._applyGains();
     }
     return this.ctx;
+  }
+
+  /** Load and decode all 14 WAV buffers for the active (or provided) AudioContext. */
+  async loadSamples(targetCtx = null) {
+    const ctx = targetCtx || this.ensureContext();
+    await this.preloadRawSamples();
+
+    if (targetCtx && targetCtx !== this.ctx) {
+      const decodedMap = new Map();
+      await Promise.all(
+        Array.from(this.rawBytes.entries()).map(async ([key, arrBuf]) => {
+          decodedMap.set(key, await targetCtx.decodeAudioData(arrBuf.slice(0)));
+        })
+      );
+      return decodedMap;
+    }
+
+    if (this.buffers.size === Object.keys(SAMPLE_MANIFEST).length) {
+      return this.buffers;
+    }
+
+    if (!this._decodePromise) {
+      this._decodePromise = Promise.all(
+        Array.from(this.rawBytes.entries()).map(async ([key, arrBuf]) => {
+          const decoded = await ctx.decodeAudioData(arrBuf.slice(0));
+          this.buffers.set(key, decoded);
+        })
+      ).catch((err) => {
+        this._decodePromise = null;
+        throw err;
+      });
+    }
+    await this._decodePromise;
+    return this.buffers;
   }
 
   async resumeContext() {
@@ -305,6 +249,7 @@ export class AccompanimentEngine {
     if (this.ctx.state === 'suspended') {
       await this.ctx.resume();
     }
+    await this.loadSamples(this.ctx);
     return this.ctx;
   }
 
@@ -316,21 +261,45 @@ export class AccompanimentEngine {
     return { ...this.params };
   }
 
+  /** Instantaneous Tanpura volume update via setTargetAtTime(..., 0.015). */
+  setTanpuraVolume(vol) {
+    const clamped = Math.max(0, Math.min(100, Number(vol)));
+    this.params.tanpuraVol = clamped;
+    if (this.ctx && this.tanpuraGainNode) {
+      const gain = this.params.tanpuraOn ? (clamped / 100) * 0.92 : 0;
+      this.tanpuraGainNode.gain.setTargetAtTime(gain, this.ctx.currentTime, 0.015);
+    }
+  }
+
+  /** Instantaneous Tabla volume update via setTargetAtTime(..., 0.015). */
+  setTablaVolume(vol) {
+    const clamped = Math.max(0, Math.min(100, Number(vol)));
+    this.params.tablaVol = clamped;
+    if (this.ctx && this.tablaGainNode) {
+      const gain = this.params.tablaOn ? (clamped / 100) * 0.95 : 0;
+      this.tablaGainNode.gain.setTargetAtTime(gain, this.ctx.currentTime, 0.015);
+    }
+  }
+
   updateParams(patch) {
     Object.assign(this.params, patch);
     this._applyGains();
   }
 
   _applyGains() {
-    if (!this.ctx || !this.tanpuraGain || !this.tablaGain) return;
+    if (!this.ctx || !this.tanpuraGainNode || !this.tablaGainNode) return;
     const now = this.ctx.currentTime;
-    const tVol = this.params.tanpuraOn ? (this.params.tanpuraVol / 100) * 0.9 : 0;
+    const tVol = this.params.tanpuraOn ? (this.params.tanpuraVol / 100) * 0.92 : 0;
     const bVol = this.params.tablaOn ? (this.params.tablaVol / 100) * 0.95 : 0;
-    this.tanpuraGain.gain.setTargetAtTime(tVol, now, 0.03);
-    this.tablaGain.gain.setTargetAtTime(bVol, now, 0.03);
+    this.tanpuraGainNode.gain.setTargetAtTime(tVol, now, 0.015);
+    this.tablaGainNode.gain.setTargetAtTime(bVol, now, 0.015);
   }
 
-  /** Start live clock-synced Tanpura + Tabla loop at an optional song offset (seconds). */
+  _getPitchRatio(params = this.params) {
+    return getSaFrequency(params.sa, params.cents) / REF_SA_HZ;
+  }
+
+  /** Start live clock-synced sample Tanpura + Tabla loop at an optional song offset (seconds). */
   async start(offsetSec = 0) {
     await this.resumeContext();
     this.stop();
@@ -340,7 +309,6 @@ export class AccompanimentEngine {
     const beatDur = 60 / Math.max(40, this.params.bpm);
     const pattern = TAAL_PATTERNS[this.params.taal] || TAAL_PATTERNS.Teentaal;
 
-    // Align beat index to offsetSec for synchronized post-take playback
     const totalBeatsElapsed = Math.floor(Math.max(0, offsetSec) / beatDur);
     const beatRemainder = Math.max(0, offsetSec) - totalBeatsElapsed * beatDur;
     this.beatStep = totalBeatsElapsed % pattern.length;
@@ -365,24 +333,29 @@ export class AccompanimentEngine {
   }
 
   _scheduleAhead() {
-    if (!this.isRunning || !this.ctx) return;
+    if (!this.isRunning || !this.ctx || this.buffers.size === 0) return;
     const lookahead = this.ctx.currentTime + 0.14;
-    const saHz = getSaFrequency(this.params.sa, this.params.cents);
-    const firstRatio = FIRST_STRING_RATIOS[this.params.string] ?? 0.75;
-    const stringRatios = [firstRatio, 1.0, 1.0005, 0.5];
+    const pitchRate = this._getPitchRatio(this.params);
+    const stringKeys = [
+      STRING_TO_SAMPLE_KEY[this.params.string] || 'tanpura-pa',
+      'tanpura-sa-mid',
+      'tanpura-sa-mid',
+      'tanpura-sa-low',
+    ];
     const pluckInterval = 0.95;
 
     while (this.nextTanpuraTime < lookahead) {
       if (this.params.tanpuraOn && this.params.tanpuraVol > 0) {
-        const ratio = stringRatios[this.tanpuraStep % 4];
-        scheduleTanpuraPluck(
+        const step = this.tanpuraStep % 4;
+        const rate = step === 2 ? pitchRate * 1.00045 : pitchRate;
+        const buf = this.buffers.get(stringKeys[step]);
+        scheduleBufferPlay(
           this.ctx,
-          this.tanpuraGain,
-          this.tanpuraWave,
-          saHz * ratio,
+          this.tanpuraGainNode,
+          buf,
           this.nextTanpuraTime,
-          4.8,
-          this.tanpuraStep === 3 ? 0.27 : 0.22
+          rate,
+          step === 3 ? 0.85 : 0.72
         );
       }
       this.tanpuraStep = (this.tanpuraStep + 1) % 4;
@@ -396,31 +369,25 @@ export class AccompanimentEngine {
       const idx = this.beatStep % pattern.length;
       const entry = pattern[idx];
       const isSam = idx === 0;
+      const accent = isSam ? 1.05 : 0.88;
 
       if (this.params.tablaOn && this.params.tablaVol > 0) {
         if (Array.isArray(entry)) {
           const subDur = beatDur / entry.length;
           entry.forEach((subBol, subIdx) => {
-            scheduleTablaBol(
+            const buf = this.buffers.get(BOL_TO_SAMPLE_KEY[subBol] || 'bol-te');
+            scheduleBufferPlay(
               this.ctx,
-              this.tablaGain,
-              this.noiseBuffer,
-              subBol,
-              saHz,
+              this.tablaGainNode,
+              buf,
               this.nextBeatTime + subIdx * subDur,
-              isSam && subIdx === 0
+              pitchRate,
+              (isSam && subIdx === 0 ? 1.0 : 0.82)
             );
           });
         } else {
-          scheduleTablaBol(
-            this.ctx,
-            this.tablaGain,
-            this.noiseBuffer,
-            entry,
-            saHz,
-            this.nextBeatTime,
-            isSam
-          );
+          const buf = this.buffers.get(BOL_TO_SAMPLE_KEY[entry] || 'bol-te');
+          scheduleBufferPlay(this.ctx, this.tablaGainNode, buf, this.nextBeatTime, pitchRate, accent);
         }
       }
 
@@ -439,35 +406,47 @@ export class AccompanimentEngine {
     }
   }
 
-  /** Render Tanpura + Tabla into an OfflineAudioContext for master export mixdown. */
-  renderOffline(offlineCtx, destinationNode, durationSec, offsetSec = 0, meta = this.params) {
-    const p = { ...this.params, ...meta };
+  /**
+   * Render Tanpura + Tabla samples into an OfflineAudioContext using the decoded buffers
+   * and post-recording Tanpura/Tabla volume metadata.
+   */
+  async renderOffline(offlineCtx, durationSec, takeMeta = this.params, destinationNode = offlineCtx.destination, offsetSec = 0) {
+    const p = { ...this.params, ...takeMeta };
+    const decodedBuffers = this.buffers.size === Object.keys(SAMPLE_MANIFEST).length &&
+      this.ctx?.sampleRate === offlineCtx.sampleRate
+      ? this.buffers
+      : await this.loadSamples(offlineCtx);
+
     const bus = createAccompanimentBus(offlineCtx, destinationNode);
     const tGain = offlineCtx.createGain();
     const bGain = offlineCtx.createGain();
-    tGain.gain.value = p.tanpuraOn ? (p.tanpuraVol / 100) * 0.9 : 0;
+    tGain.gain.value = p.tanpuraOn ? (p.tanpuraVol / 100) * 0.92 : 0;
     bGain.gain.value = p.tablaOn ? (p.tablaVol / 100) * 0.95 : 0;
     tGain.connect(bus.input);
     bGain.connect(bus.input);
 
-    const saHz = getSaFrequency(p.sa, p.cents);
-    const wave = createTanpuraWave(offlineCtx);
-    const noiseBuf = createNoiseBuffer(offlineCtx);
-    const firstRatio = FIRST_STRING_RATIOS[p.string] ?? 0.75;
-    const stringRatios = [firstRatio, 1.0, 1.0005, 0.5];
+    const pitchRate = this._getPitchRatio(p);
+    const stringKeys = [
+      STRING_TO_SAMPLE_KEY[p.string] || 'tanpura-pa',
+      'tanpura-sa-mid',
+      'tanpura-sa-mid',
+      'tanpura-sa-low',
+    ];
     const pluckInterval = 0.95;
 
     if (p.tanpuraOn && p.tanpuraVol > 0) {
       let step = Math.floor(Math.max(0, offsetSec) / pluckInterval) % 4;
       for (let t = 0; t < durationSec; t += pluckInterval) {
-        scheduleTanpuraPluck(
+        const rate = step === 2 ? pitchRate * 1.00045 : pitchRate;
+        const buf = decodedBuffers.get(stringKeys[step]);
+        scheduleBufferPlay(
           offlineCtx,
           tGain,
-          wave,
-          saHz * stringRatios[step],
+          buf,
           t,
-          Math.min(4.8, durationSec - t + 0.4),
-          step === 3 ? 0.27 : 0.22
+          rate,
+          step === 3 ? 0.85 : 0.72,
+          Math.max(0.05, durationSec - t)
         );
         step = (step + 1) % 4;
       }
@@ -487,12 +466,31 @@ export class AccompanimentEngine {
         if (Array.isArray(entry)) {
           const subDur = beatDur / entry.length;
           entry.forEach((subBol, sIdx) => {
-            if (t + sIdx * subDur < durationSec) {
-              scheduleTablaBol(offlineCtx, bGain, noiseBuf, subBol, saHz, t + sIdx * subDur, isSam && sIdx === 0);
+            const subTime = t + sIdx * subDur;
+            if (subTime < durationSec) {
+              const buf = decodedBuffers.get(BOL_TO_SAMPLE_KEY[subBol] || 'bol-te');
+              scheduleBufferPlay(
+                offlineCtx,
+                bGain,
+                buf,
+                subTime,
+                pitchRate,
+                isSam && sIdx === 0 ? 1.0 : 0.82,
+                Math.max(0.02, durationSec - subTime)
+              );
             }
           });
         } else {
-          scheduleTablaBol(offlineCtx, bGain, noiseBuf, entry, saHz, t, isSam);
+          const buf = decodedBuffers.get(BOL_TO_SAMPLE_KEY[entry] || 'bol-te');
+          scheduleBufferPlay(
+            offlineCtx,
+            bGain,
+            buf,
+            t,
+            pitchRate,
+            isSam ? 1.05 : 0.88,
+            Math.max(0.02, durationSec - t)
+          );
         }
         step = (step + 1) % pattern.length;
         t += beatDur;
