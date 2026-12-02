@@ -217,6 +217,7 @@ function setPillGroupActive(selector, matchAttr, value) {
   }
 
   function applyAccompanimentChange(patch, auditionOnRecord = false) {
+    const structural = 'sa' in patch || 'taal' in patch || 'bpm' in patch || 'tanpuraOn' in patch || 'tablaOn' in patch;
     accompaniment.updateParams(patch);
     syncAccompanimentUI();
     const p = accompaniment.getParams();
@@ -224,9 +225,11 @@ function setPillGroupActive(selector, matchAttr, value) {
     if (activeTab === 'record') {
       if (!p.tanpuraOn && !p.tablaOn) {
         accompaniment.stop();
-      } else if (auditionOnRecord && !accompaniment.isRunning) {
+      } else if ((auditionOnRecord && !accompaniment.isRunning) || (accompaniment.isRunning && structural)) {
         accompaniment.start(0).catch(() => {});
       }
+    } else if (activeTab === 'edit' && player.isPlaying && structural) {
+      player.play(player.getCurrentPlayhead()).catch(() => {});
     }
   }
 

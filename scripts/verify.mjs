@@ -18,7 +18,6 @@ const jsFiles = [
   'src/audio/polish-dsp.js',
   'src/native/export-bridge.js',
   'scripts/build-www.mjs',
-  'scripts/generate-samples.mjs',
 ];
 for (const file of jsFiles) {
   execFileSync(process.execPath, ['--check', path.join(root, file)], { stdio: 'pipe' });
@@ -46,17 +45,22 @@ assert.deepEqual(Object.keys(FIRST_STRING_RATIOS), ['Pa', 'Ma', 'Ni', 'Sa']);
 assert.deepEqual(Object.keys(TAAL_PATTERNS), ['Teentaal', 'Jhaptaal', 'Ektaal', 'Rupak', 'Dadra', 'Keherwa']);
 assert.equal(STUDIO_PRESETS.length, 5);
 
-// Verify all 14 offline 48 kHz WAV samples exist with valid RIFF/WAVE headers
+// Verify all 28 real Studio v1 samples (12 Tanpura MP3s + 10 Tabla WAVs + 6 Taal loop MP3s) & manifest.json
+assert.ok(!fs.existsSync(path.join(root, 'scripts/generate-samples.mjs')), 'Synthetic sample generator must be removed');
 const sampleEntries = Object.entries(SAMPLE_MANIFEST);
-assert.equal(sampleEntries.length, 14, 'Expected 14 Tanpura & Tabla samples');
+assert.equal(sampleEntries.length, 28, 'Expected 28 real Tanpura, Tabla stroke & loop samples');
 for (const [, relPath] of sampleEntries) {
   const full = path.join(root, relPath);
   assert.ok(fs.existsSync(full), `Missing sample file: ${relPath}`);
-  const buf = fs.readFileSync(full);
-  assert.equal(buf.toString('ascii', 0, 4), 'RIFF', `Invalid RIFF header: ${relPath}`);
-  assert.equal(buf.readUInt32LE(24), 48000, `Sample rate must be 48000 Hz: ${relPath}`);
+  assert.ok(fs.statSync(full).size > 2000, `Sample file unexpectedly small: ${relPath}`);
 }
-console.log(`Offline 48 kHz WAV sample pack OK (${sampleEntries.length} files).`);
+const manifestPath = path.join(root, 'assets/samples/tabla-loops/manifest.json');
+assert.ok(fs.existsSync(manifestPath), 'Missing tabla-loops/manifest.json');
+const manifestJson = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+for (const taal of ['teentaal', 'jhaptaal', 'ektaal', 'rupak', 'dadra', 'keherwa']) {
+  assert.ok(manifestJson[taal]?.file, `Missing manifest entry for ${taal}`);
+}
+console.log(`Offline real Studio v1 sample pack OK (${sampleEntries.length} audio files + manifest.json).`);
 
 // Synthetic 440 Hz tone + quiet hiss tail noise-reduction check
 const sr = 48000;

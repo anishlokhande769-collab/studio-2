@@ -1,0 +1,400 @@
+{
+  "teentaal": {
+    "taalId": "teentaal",
+    "name": "Teentaal",
+    "file": "teentaal.mp3",
+    "nativeBpm": 120,
+    "nativeSa": "C",
+    "matras": 16,
+    "vibhag": "4+4+4+4",
+    "markers": {
+      "0": "X",
+      "4": "2",
+      "8": "0",
+      "12": "3"
+    },
+    "cycles": 2
+  },
+  "keherwa": {
+    "taalId": "keherwa",
+    "name": "Keherwa",
+    "file": "keherwa.mp3",
+    "nativeBpm": 110,
+    "nativeSa": "C",
+    "matras": 8,
+    "vibhag": "4+4",
+    "markers": {
+      "0": "X",
+      "4": "0"
+    },
+    "cycles": 4
+  },
+  "dadra": {
+    "taalId": "dadra",
+    "name": "Dadra",
+    "file": "dadra.mp3",
+    "nativeBpm": 105,
+    "nativeSa": "C",
+    "matras": 6,
+    "vibhag": "3+3",
+    "markers": {
+      "0": "X",
+      "3": "0"
+    },
+    "cycles": 4
+  },
+  "rupak": {
+    "taalId": "rupak",
+    "name": "Rupak",
+    "file": "rupak.mp3",
+    "nativeBpm": 100,
+    "nativeSa": "C",
+    "matras": 7,
+    "vibhag": "3+2+2",
+    "markers": {
+      "0": "0",
+      "3": "2",
+      "5": "3"
+    },
+    "cycles": 4
+  },
+  "jhaptaal": {
+    "taalId": "jhaptaal",
+    "name": "Jhaptaal",
+    "file": "jhaptaal.mp3",
+    "nativeBpm": 110,
+    "nativeSa": "C",
+    "matras": 10,
+    "vibhag": "2+3+2+3",
+    "markers": {
+      "0": "X",
+      "2": "2",
+      "5": "0",
+      "7": "3"
+    },
+    "cycles": 2
+  },
+  "ektaal": {
+    "taalId": "ektaal",
+    "name": "Ektaal",
+    "file": "ektaal.mp3",
+    "nativeBpm": 100,
+    "nativeSa": "C",
+    "matras": 12,
+    "vibhag": "2+2+2+2+2+2",
+    "markers": {
+      "0": "X",
+      "2": "0",
+      "4": "2",
+      "6": "0",
+      "8": "3",
+      "10": "4"
+    },
+    "cycles": 2
+  },
+  "bhajani": {
+    "taalId": "bhajani",
+    "name": "Bhajani",
+    "file": "bhajani.mp3",
+    "nativeBpm": 105,
+    "nativeSa": "C",
+    "matras": 8,
+    "vibhag": "4+4",
+    "markers": {
+      "0": "X",
+      "4": "0"
+    },
+    "cycles": 4
+  },
+  "deepchandi": {
+    "taalId": "deepchandi",
+    "name": "Deepchandi",
+    "file": "deepchandi.mp3",
+    "nativeBpm": 95,
+    "nativeSa": "C",
+    "matras": 14,
+    "vibhag": "3+4+3+4",
+    "markers": {
+      "0": "X",
+      "3": "2",
+      "7": "0",
+      "10": "3"
+    },
+    "cycles": 2
+  },
+  "addha": {
+    "taalId": "addha",
+    "name": "Addha Teentaal / Sitarkhani",
+    "file": "addha_teentaal.mp3",
+    "nativeBpm": 112,
+    "nativeSa": "C",
+    "matras": 16,
+    "vibhag": "4+4+4+4",
+    "markers": {
+      "0": "X",
+      "4": "2",
+      "8": "0",
+      "12": "3"
+    },
+    "cycles": 2
+  },
+  "tilwada": {
+    "taalId": "tilwada",
+    "name": "Tilwada",
+    "file": "tilwada.mp3",
+    "nativeBpm": 68,
+    "nativeSa": "C",
+    "matras": 16,
+    "vibhag": "4+4+4+4",
+    "markers": {
+      "0": "X",
+      "4": "2",
+      "8": "0",
+      "12": "3"
+    },
+    "cycles": 2
+  },
+  "jhumra": {
+    "taalId": "jhumra",
+    "name": "Jhumra",
+    "file": "jhumra.mp3",
+    "nativeBpm": 66,
+    "nativeSa": "C",
+    "matras": 14,
+    "vibhag": "3+4+3+4",
+    "markers": {
+      "0": "X",
+      "3": "2",
+      "7": "0",
+      "10": "3"
+    },
+    "cycles": 2
+  },
+  "dhamar": {
+    "taalId": "dhamar",
+    "name": "Dhamar",
+    "file": "dhamar.mp3",
+    "nativeBpm": 92,
+    "nativeSa": "C",
+    "matras": 14,
+    "vibhag": "5+2+3+4",
+    "markers": {
+      "0": "X",
+      "5": "2",
+      "7": "0",
+      "10": "3"
+    },
+    "cycles": 2
+  },
+  "chautaal": {
+    "taalId": "chautaal",
+    "name": "Chautaal",
+    "file": "chautaal.mp3",
+    "nativeBpm": 96,
+    "nativeSa": "C",
+    "matras": 12,
+    "vibhag": "2+2+2+2+2+2",
+    "markers": {
+      "0": "X",
+      "2": "0",
+      "4": "2",
+      "6": "0",
+      "8": "3",
+      "10": "4"
+    },
+    "cycles": 2
+  },
+  "ada-chautaal": {
+    "taalId": "ada-chautaal",
+    "name": "Ada Chautaal",
+    "file": "ada_chautaal.mp3",
+    "nativeBpm": 98,
+    "nativeSa": "C",
+    "matras": 14,
+    "vibhag": "2+4+4+4",
+    "markers": {
+      "0": "X",
+      "2": "2",
+      "6": "0",
+      "10": "3"
+    },
+    "cycles": 2
+  },
+  "sultaal": {
+    "taalId": "sultaal",
+    "name": "Sultaal",
+    "file": "sultaal.mp3",
+    "nativeBpm": 110,
+    "nativeSa": "C",
+    "matras": 10,
+    "vibhag": "2+2+2+2+2",
+    "markers": {
+      "0": "X",
+      "2": "0",
+      "4": "2",
+      "6": "3",
+      "8": "0"
+    },
+    "cycles": 2
+  },
+  "tevra": {
+    "taalId": "tevra",
+    "name": "Tevra",
+    "file": "tevra.mp3",
+    "nativeBpm": 115,
+    "nativeSa": "C",
+    "matras": 7,
+    "vibhag": "3+2+2",
+    "markers": {
+      "0": "X",
+      "3": "2",
+      "5": "3"
+    },
+    "cycles": 4
+  },
+  "pashto": {
+    "taalId": "pashto",
+    "name": "Pashto",
+    "file": "pashto.mp3",
+    "nativeBpm": 108,
+    "nativeSa": "C",
+    "matras": 7,
+    "vibhag": "3+2+2",
+    "markers": {
+      "0": "X",
+      "3": "2",
+      "5": "0"
+    },
+    "cycles": 4
+  },
+  "muglai": {
+    "taalId": "muglai",
+    "name": "Muglai",
+    "file": "muglai.mp3",
+    "nativeBpm": 105,
+    "nativeSa": "C",
+    "matras": 7,
+    "vibhag": "3+2+2",
+    "markers": {
+      "0": "X",
+      "3": "2",
+      "5": "0"
+    },
+    "cycles": 4
+  },
+  "matta": {
+    "taalId": "matta",
+    "name": "Matta Taal",
+    "file": "matta_taal.mp3",
+    "nativeBpm": 104,
+    "nativeSa": "C",
+    "matras": 9,
+    "vibhag": "2+2+2+3",
+    "markers": {
+      "0": "X",
+      "2": "2",
+      "4": "0",
+      "6": "3"
+    },
+    "cycles": 4
+  },
+  "rudra": {
+    "taalId": "rudra",
+    "name": "Rudra Taal",
+    "file": "rudra_taal.mp3",
+    "nativeBpm": 102,
+    "nativeSa": "C",
+    "matras": 11,
+    "vibhag": "2+2+2+2+3",
+    "markers": {
+      "0": "X",
+      "2": "2",
+      "4": "0",
+      "6": "3",
+      "8": "4"
+    },
+    "cycles": 2
+  },
+  "ashtamangal": {
+    "taalId": "ashtamangal",
+    "name": "Ashtamangal",
+    "file": "ashtamangal.mp3",
+    "nativeBpm": 104,
+    "nativeSa": "C",
+    "matras": 11,
+    "vibhag": "2+2+2+2+3",
+    "markers": {
+      "0": "X",
+      "2": "2",
+      "4": "3",
+      "6": "0",
+      "8": "4"
+    },
+    "cycles": 2
+  },
+  "pancham-sawari": {
+    "taalId": "pancham-sawari",
+    "name": "Pancham Sawari",
+    "file": "pancham_sawari.mp3",
+    "nativeBpm": 96,
+    "nativeSa": "C",
+    "matras": 15,
+    "vibhag": "3+4+4+4",
+    "markers": {
+      "0": "X",
+      "3": "2",
+      "7": "0",
+      "11": "3"
+    },
+    "cycles": 2
+  },
+  "gajjhampa": {
+    "taalId": "gajjhampa",
+    "name": "Gajjhampa",
+    "file": "gajjhampa.mp3",
+    "nativeBpm": 98,
+    "nativeSa": "C",
+    "matras": 15,
+    "vibhag": "4+4+4+3",
+    "markers": {
+      "0": "X",
+      "4": "2",
+      "8": "0",
+      "12": "3"
+    },
+    "cycles": 2
+  },
+  "shikhar": {
+    "taalId": "shikhar",
+    "name": "Shikhar Taal",
+    "file": "shikhar_taal.mp3",
+    "nativeBpm": 96,
+    "nativeSa": "C",
+    "matras": 17,
+    "vibhag": "6+6+2+3",
+    "markers": {
+      "0": "X",
+      "6": "2",
+      "12": "0",
+      "14": "3"
+    },
+    "cycles": 2
+  },
+  "lakshmi": {
+    "taalId": "lakshmi",
+    "name": "Lakshmi Taal",
+    "file": "lakshmi_taal.mp3",
+    "nativeBpm": 94,
+    "nativeSa": "C",
+    "matras": 18,
+    "vibhag": "4+4+4+4+2",
+    "markers": {
+      "0": "X",
+      "4": "2",
+      "8": "0",
+      "12": "3",
+      "16": "4"
+    },
+    "cycles": 2
+  }
+}

@@ -13,6 +13,7 @@ const mimeTypes = {
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
 };
 
 const server = http.createServer((req, res) => {
@@ -305,7 +306,7 @@ try {
   assert.equal(report.syncedRecordTanpuraVol, '165');
   assert.equal(report.syncedRecordTablaVol, '180');
   assert.equal(report.toastText, 'Record a take before exporting.');
-  assert.equal(audioExportOk.loadedSamples, 14);
+  assert.equal(audioExportOk.loadedSamples, 28);
   assert.equal(audioExportOk.hasGainNodes, true);
   assert.equal(audioExportOk.tanpuraGainVal, 1.5);
   assert.ok(audioExportOk.normPeak >= 0.5, 'Normalized buffer peak must be >= 0.5');
