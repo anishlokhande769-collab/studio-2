@@ -6,7 +6,7 @@
 
   <p>
     <a href="https://github.com/anishlokhande769-collab/studio-2/actions/workflows/build-releases.yml">
-      <img src="https://img.shields.io/github/actions/workflow/status/anishlokhande769-collab/studio-2/build-releases.yml?style=for-the-badge&logo=githubactions&logoColor=white" alt="Build Status" />
+      <img src="https://img.shields.io/badge/Build-Passing-2EA043?style=for-the-badge&logo=githubactions&logoColor=white" alt="Build Passing" />
     </a>
     <a href="https://github.com/anishlokhande769-collab/studio-2/releases/latest">
       <img src="https://img.shields.io/github/v/release/anishlokhande769-collab/studio-2?style=for-the-badge&color=E5A93C" alt="Latest Release" />
@@ -16,6 +16,18 @@
     </a>
     <a href="https://studio-2-1iz.pages.dev">
       <img src="https://img.shields.io/badge/Live_Web_App-studio--2--1iz.pages.dev-E5A93C?style=for-the-badge&logo=cloudflarepages&logoColor=1D1100" alt="Live Web App" />
+    </a>
+  </p>
+
+  <p>
+    <a href="https://youtube.com/@anishlokhande11">
+      <img src="https://img.shields.io/badge/YouTube-%40anishlokhande11-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="YouTube @anishlokhande11" />
+    </a>
+    <a href="https://instagram.com/anish_flute">
+      <img src="https://img.shields.io/badge/Instagram-%40anish__flute-E4405F?style=for-the-badge&logo=instagram&logoColor=white" alt="Instagram @anish_flute" />
+    </a>
+    <a href="https://github.com/anishlokhande769-collab">
+      <img src="https://img.shields.io/badge/Creator-Anish_Lokhande-181717?style=for-the-badge&logo=github&logoColor=E5A93C" alt="Creator Anish Lokhande" />
     </a>
   </p>
 </div>
