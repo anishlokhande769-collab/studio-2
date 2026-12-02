@@ -4,7 +4,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 import { getSaFrequency, TAAL_PATTERNS, FIRST_STRING_RATIOS, SAMPLE_MANIFEST } from '../src/audio/accompaniment-engine.js';
-import { CaptureEngine, normalizeTakeSamples } from '../src/audio/capture-engine.js';
+import { CaptureEngine, normalizeTakeSamples, pickInputDevice } from '../src/audio/capture-engine.js';
 import { processNoiseRemoval, STUDIO_PRESETS, computeWaveformPeaks } from '../src/audio/polish-dsp.js';
 import { encodeWav24 } from '../src/native/export-bridge.js';
 
@@ -101,15 +101,23 @@ const hdr = new DataView(await wavBlob.arrayBuffer());
 assert.equal(hdr.getUint32(24, true), 48000);
 assert.equal(hdr.getUint16(34, true), 24);
 
-// Capture constraints & Smart Normalization assertions
+// Capture constraints & Built-in Phone Mic pinning assertions
 const cap = new CaptureEngine(null);
 for (const mode of ['headphones', 'speaker']) {
   cap.outputMode = mode;
-  const c = cap.getAudioConstraints().audio;
+  const c = (await cap.getAudioConstraints()).audio;
   assert.equal(c.echoCancellation, false, `${mode}: echoCancellation must stay false`);
   assert.equal(c.noiseSuppression, false, `${mode}: noiseSuppression must stay false`);
   assert.equal(c.autoGainControl, false, `${mode}: autoGainControl must stay false`);
 }
+
+const mockDevices = [
+  { kind: 'audioinput', deviceId: 'bt-sco', label: 'Bluetooth Hands-Free Audio (SCO)' },
+  { kind: 'audioinput', deviceId: 'wired-hs', label: 'Headset Microphone' },
+  { kind: 'audioinput', deviceId: 'phone-mic', label: 'Built-in Bottom Microphone' },
+];
+assert.equal(pickInputDevice(mockDevices, 'phone')?.deviceId, 'phone-mic', 'Must pin built-in mic by default');
+assert.equal(pickInputDevice(mockDevices, 'headset')?.deviceId, 'bt-sco', 'Headset preference picks external mic');
 
 const softTake = new Float32Array(4800);
 for (let i = 0; i < softTake.length; i += 1) {

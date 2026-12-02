@@ -1,6 +1,9 @@
-// Isolated 48 kHz Mono Mic Capture Engine (unfiltered OS capture + real-time gain + auto-normalization)
+// Isolated 48 kHz Mono Mic Capture Engine (built-in acoustic mic pinning + auto-normalization)
 
-const HEADSET_PATTERN = /(headphone|headset|earphone|earbud|airpod|buds|bluetooth|a2dp|hands-free|usb audio|dac)/i;
+const HEADSET_PATTERN = /(headphone|headset|earphone|earbud|airpod|buds|bluetooth|a2dp|hands-free|usb audio|dac|wired)/i;
+const EXTERNAL_MIC_EXCLUDE = /(bluetooth|sco|hands-?free|headset|earphone|earbud|airpod|buds|communications)/i;
+const BUILTIN_MIC_PREFER = /(built-?in|bottom|internal|phone|camcorder|primary|mic\s*1|default)/i;
+
 const TARGET_PEAK_LINEAR = Math.pow(10, -3.0 / 20); // -3.0 dBFS (~0.7079)
 const MAX_AUTO_BOOST = Math.pow(10, 18.0 / 20);    // +18 dB cap (~7.943x)
 
@@ -33,32 +36,53 @@ export function normalizeTakeSamples(samples) {
     sumSq += s * s;
   }
 
-  // Leave digital silence untouched
   if (maxAbs < 1e-5) {
     return new Float32Array(samples);
   }
 
   const rms = Math.sqrt(sumSq / samples.length);
   const peakGain = TARGET_PEAK_LINEAR / maxAbs;
-  // Blend gentle RMS lift guard when transient spikes are small, still strictly capped at +18 dB
   const rmsTarget = 0.16 / Math.max(1e-4, rms);
   const gain = Math.min(MAX_AUTO_BOOST, Math.max(peakGain, Math.min(peakGain * 1.15, rmsTarget)));
 
   const out = new Float32Array(samples.length);
   for (let i = 0; i < samples.length; i += 1) {
     const scaled = samples[i] * gain;
-    // Soft-clip only extreme peaks above -0.5 dBFS so target -3 dBFS stays linear
     out[i] = Math.abs(scaled) > 0.94 ? Math.tanh(scaled) : scaled;
   }
   return out;
 }
 
+/**
+ * Pick the optimal audioinput device from enumerated MediaDeviceInfo list.
+ * Defaults to the phone's built-in acoustic mic (excluding Bluetooth/SCO/headset mics)
+ * unless preference === 'headset'.
+ */
+export function pickInputDevice(devices = [], preference = 'phone') {
+  const inputs = devices.filter((d) => d && d.kind === 'audioinput' && d.deviceId);
+  if (inputs.length === 0) return null;
+
+  if (preference === 'headset') {
+    const ext = inputs.find((d) => EXTERNAL_MIC_EXCLUDE.test(d.label || ''));
+    if (ext) return ext;
+  }
+
+  // Phone Studio Mic (Recommended): prefer built-in/bottom/internal/default and exclude Bluetooth/SCO/headset
+  const nonHeadset = inputs.filter((d) => !EXTERNAL_MIC_EXCLUDE.test(d.label || ''));
+  const builtIn = nonHeadset.find((d) => BUILTIN_MIC_PREFER.test(d.label || ''));
+  if (builtIn) return builtIn;
+  if (nonHeadset.length > 0) return nonHeadset[0];
+
+  // Fallback to default device if all labels were external/blank
+  return inputs.find((d) => d.deviceId === 'default') || inputs[0];
+}
+
 export class CaptureEngine {
   constructor(accompanimentEngine) {
     this.accompaniment = accompanimentEngine;
-    this.outputMode = 'headphones'; // 'headphones' | 'speaker'
-    this.manualOverride = null;
-    this.inputGainPct = 220; // 100%..350%
+    this.outputMode = 'headphones';     // 'headphones' | 'speaker'
+    this.micSourcePreference = 'phone'; // 'phone' (Recommended) | 'headset'
+    this.inputGainPct = 220;            // 100%..350%
 
     this.state = 'idle'; // 'idle' | 'recording' | 'paused'
     this.stream = null;
@@ -86,14 +110,8 @@ export class CaptureEngine {
     return this.detectOutputRoute();
   }
 
-  /** Detect wired/Bluetooth headsets vs. unplugged phone speaker. */
+  /** Detect wired/USB-C/Bluetooth headphones vs. unplugged phone speaker. */
   async detectOutputRoute() {
-    if (this.manualOverride) {
-      this.outputMode = this.manualOverride;
-      this.onRouteChange?.(this.outputMode);
-      return this.outputMode;
-    }
-
     let detected = 'speaker';
     try {
       if (navigator.mediaDevices?.enumerateDevices) {
@@ -112,15 +130,22 @@ export class CaptureEngine {
     }
 
     this.outputMode = detected;
-    this.onRouteChange?.(this.outputMode);
+    this._emitRouteState();
     return this.outputMode;
   }
 
-  toggleManualOutputMode() {
-    this.manualOverride = this.outputMode === 'headphones' ? 'speaker' : 'headphones';
-    this.outputMode = this.manualOverride;
-    this.onRouteChange?.(this.outputMode);
-    return this.outputMode;
+  /** Toggle between Phone Studio Mic (Recommended) and Headset Mic. */
+  toggleMicPreference() {
+    this.micSourcePreference = this.micSourcePreference === 'phone' ? 'headset' : 'phone';
+    this._emitRouteState();
+    return this.micSourcePreference;
+  }
+
+  _emitRouteState() {
+    this.onRouteChange?.({
+      outputMode: this.outputMode,
+      micSourcePreference: this.micSourcePreference,
+    });
   }
 
   /** Set real-time mic input gain (100% to 350% -> 1.0x to 3.5x). */
@@ -132,17 +157,32 @@ export class CaptureEngine {
     }
   }
 
-  /** Always disable OS voice-call filtering (AEC/NS/AGC) so sustained Bansuri & vocal tails survive. */
-  getAudioConstraints() {
-    return {
-      audio: {
-        channelCount: 1,
-        sampleRate: { ideal: 48000 },
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-      },
+  /**
+   * Build 48 kHz uncompressed mono constraints pinned to the selected built-in or headset mic,
+   * always disabling OS echoCancellation / noiseSuppression / autoGainControl.
+   */
+  async getAudioConstraints() {
+    const audio = {
+      channelCount: 1,
+      sampleRate: { ideal: 48000 },
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
     };
+
+    try {
+      if (navigator.mediaDevices?.enumerateDevices) {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const chosen = pickInputDevice(devices, this.micSourcePreference);
+        if (chosen && chosen.deviceId) {
+          audio.deviceId = { exact: chosen.deviceId };
+        }
+      }
+    } catch {
+      // Fallback to default audio constraints if enumerateDevices is unavailable
+    }
+
+    return { audio };
   }
 
   async startRecording() {
@@ -157,10 +197,32 @@ export class CaptureEngine {
     }
 
     if (!this.stream) {
-      this.stream = await navigator.mediaDevices.getUserMedia(this.getAudioConstraints());
-      if (!this.manualOverride) {
-        await this.detectOutputRoute();
+      const constraints = await this.getAudioConstraints();
+      this.stream = await navigator.mediaDevices.getUserMedia(constraints);
+
+      // If permissions were just granted for the first time, re-check if an external SCO mic was selected
+      if (this.micSourcePreference === 'phone' && navigator.mediaDevices?.enumerateDevices) {
+        const trackLabel = this.stream.getAudioTracks()[0]?.label || '';
+        if (EXTERNAL_MIC_EXCLUDE.test(trackLabel)) {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const builtIn = pickInputDevice(devices, 'phone');
+          if (builtIn && builtIn.deviceId && !EXTERNAL_MIC_EXCLUDE.test(builtIn.label || '')) {
+            this.stream.getTracks().forEach((t) => t.stop());
+            this.stream = await navigator.mediaDevices.getUserMedia({
+              audio: {
+                deviceId: { exact: builtIn.deviceId },
+                channelCount: 1,
+                sampleRate: { ideal: 48000 },
+                echoCancellation: false,
+                noiseSuppression: false,
+                autoGainControl: false,
+              },
+            });
+          }
+        }
       }
+
+      await this.detectOutputRoute();
       await this._attachMicGraph(ctx);
     }
 
@@ -212,6 +274,7 @@ export class CaptureEngine {
       micSamples,
       durationSec,
       outputMode: this.outputMode,
+      micSourcePreference: this.micSourcePreference,
       accompanimentMeta: { ...acc },
     };
   }

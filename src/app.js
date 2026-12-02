@@ -118,30 +118,38 @@ function setPillGroupActive(selector, matchAttr, value) {
     });
   }
 
-  // --- Output route pill (Headphones vs Speaker) ---
-  const outputBtn = $('output-status-btn');
+  // --- Audio route pill (HD Headphones / Speaker + Phone Studio Mic vs Headset Mic) ---
+  const routePillBtn = $('audio-route-pill');
   const outputIcon = $('output-status-icon');
   const outputLabel = $('output-status-label');
   const bleedNote = $('bleed-status-note');
 
-  function renderOutputMode(mode) {
-    const isHp = mode === 'headphones';
+  function renderAudioRoute({ outputMode, micSourcePreference }) {
+    const isHp = outputMode === 'headphones';
+    const isPhoneMic = micSourcePreference === 'phone';
     setSvgIcon(outputIcon, isHp ? 'headphones' : 'speaker');
-    outputLabel.textContent = isHp ? 'Headphones' : 'Speaker';
-    bleedNote.textContent = isHp
-      ? 'Raw 48 kHz capture • OS voice filters off'
-      : 'Speaker 48 kHz • OS voice filters off + 75 Hz HPF';
+    outputLabel.textContent = isHp
+      ? (isPhoneMic ? 'HD Headphones • Phone Mic' : 'Headphones • Headset Mic')
+      : (isPhoneMic ? 'Speaker • Phone Mic' : 'Speaker • Headset Mic');
+    bleedNote.textContent = isPhoneMic
+      ? '48 kHz Built-in Phone Mic • HD A2DP playback'
+      : '48 kHz Headset Mic • OS voice filters off';
   }
 
-  capture.onRouteChange = renderOutputMode;
+  capture.onRouteChange = renderAudioRoute;
   capture.initDeviceWatcher();
 
-  outputBtn.addEventListener('click', () => {
+  routePillBtn.addEventListener('click', () => {
     if (capture.state !== 'idle') {
-      showToast('Finish or discard current take before switching output route.');
+      showToast('Finish or discard current take before switching microphone.');
       return;
     }
-    capture.toggleManualOutputMode();
+    const nextPref = capture.toggleMicPreference();
+    showToast(
+      nextPref === 'phone'
+        ? 'Mic: Phone Studio Mic (Recommended)'
+        : 'Mic: External Headset Mic'
+    );
   });
 
   // --- Tab switching (Record vs Edit & Polish) ---

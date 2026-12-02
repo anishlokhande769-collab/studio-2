@@ -120,12 +120,15 @@ try {
     summary.bg = getComputedStyle(document.body).backgroundColor;
     summary.mobileOverflow = document.documentElement.scrollWidth > window.innerWidth;
 
-    // Test Output route toggle inline SVG swap
-    const outIconEl = document.getElementById('output-status-icon');
-    const beforeIcon = outIconEl.dataset.icon;
-    document.getElementById('output-status-btn').click();
-    summary.outputIconToggled = beforeIcon + '->' + outIconEl.dataset.icon;
-    document.getElementById('output-status-btn').click();
+    // Test Audio Route pill default + toggle between Phone Studio Mic and Headset Mic
+    const routePill = document.getElementById('audio-route-pill');
+    const routeLabel = document.getElementById('output-status-label');
+    const initialRoute = routeLabel.textContent.trim();
+    routePill.click();
+    const toggledRoute = routeLabel.textContent.trim();
+    routePill.click();
+    const restoredRoute = routeLabel.textContent.trim();
+    summary.routeToggle = initialRoute + ' -> ' + toggledRoute + ' -> ' + restoredRoute;
 
     // Check inline SVGs render with non-zero bounding boxes on visible elements
     const visibleSvgs = Array.from(document.querySelectorAll('#panel-record svg.studio-icon, header svg.studio-icon'));
@@ -288,7 +291,7 @@ try {
   assert.equal(report.bg, 'rgb(13, 17, 23)');
   assert.ok(report.visibleSvgCount >= 10, 'Expected inline SVGs rendered');
   assert.equal(report.allVisibleSvgsSized, true, 'All visible SVGs must have non-zero dimensions');
-  assert.ok(report.outputIconToggled === 'headphones->speaker' || report.outputIconToggled === 'speaker->headphones');
+  assert.ok(report.routeToggle.includes('Phone Mic') && report.routeToggle.includes('Headset Mic'));
   assert.equal(report.mobileOverflow, false, 'Mobile viewport has horizontal overflow');
   assert.equal(desktopOverflow, false, 'Desktop viewport has horizontal overflow');
   assert.equal(report.tanpuraSummary, 'D# +5ct • Ma');
