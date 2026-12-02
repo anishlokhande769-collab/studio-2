@@ -1,6 +1,8 @@
-// Isolated 48 kHz Mono Mic Capture Engine (separate from Accompaniment bus)
+// Isolated 48 kHz Mono Mic Capture Engine (unfiltered OS capture + real-time gain + auto-normalization)
 
 const HEADSET_PATTERN = /(headphone|headset|earphone|earbud|airpod|buds|bluetooth|a2dp|hands-free|usb audio|dac)/i;
+const TARGET_PEAK_LINEAR = Math.pow(10, -3.0 / 20); // -3.0 dBFS (~0.7079)
+const MAX_AUTO_BOOST = Math.pow(10, 18.0 / 20);    // +18 dB cap (~7.943x)
 
 const WORKLET_CODE = `
 class StudioCaptureProcessor extends AudioWorkletProcessor {
@@ -15,19 +17,57 @@ class StudioCaptureProcessor extends AudioWorkletProcessor {
 registerProcessor('studio-capture-processor', StudioCaptureProcessor);
 `;
 
+/**
+ * Smart Peak/RMS Normalization targeting -3.0 dBFS peak (auto-boost capped at +18 dB
+ * so silence/noise floor is not over-amplified), with soft ceiling above 0.94.
+ */
+export function normalizeTakeSamples(samples) {
+  if (!samples || samples.length === 0) return new Float32Array(0);
+
+  let maxAbs = 0;
+  let sumSq = 0;
+  for (let i = 0; i < samples.length; i += 1) {
+    const s = samples[i];
+    const a = Math.abs(s);
+    if (a > maxAbs) maxAbs = a;
+    sumSq += s * s;
+  }
+
+  // Leave digital silence untouched
+  if (maxAbs < 1e-5) {
+    return new Float32Array(samples);
+  }
+
+  const rms = Math.sqrt(sumSq / samples.length);
+  const peakGain = TARGET_PEAK_LINEAR / maxAbs;
+  // Blend gentle RMS lift guard when transient spikes are small, still strictly capped at +18 dB
+  const rmsTarget = 0.16 / Math.max(1e-4, rms);
+  const gain = Math.min(MAX_AUTO_BOOST, Math.max(peakGain, Math.min(peakGain * 1.15, rmsTarget)));
+
+  const out = new Float32Array(samples.length);
+  for (let i = 0; i < samples.length; i += 1) {
+    const scaled = samples[i] * gain;
+    // Soft-clip only extreme peaks above -0.5 dBFS so target -3 dBFS stays linear
+    out[i] = Math.abs(scaled) > 0.94 ? Math.tanh(scaled) : scaled;
+  }
+  return out;
+}
+
 export class CaptureEngine {
   constructor(accompanimentEngine) {
     this.accompaniment = accompanimentEngine;
     this.outputMode = 'headphones'; // 'headphones' | 'speaker'
     this.manualOverride = null;
+    this.inputGainPct = 220; // 100%..350%
 
     this.state = 'idle'; // 'idle' | 'recording' | 'paused'
     this.stream = null;
     this.sourceNode = null;
+    this.preFilterNode = null;
+    this.inputGainNode = null;
+    this.inputLimiterNode = null;
     this.captureNode = null;
     this.silentSink = null;
-    this.preFilterNode = null;
-    this.distanceGainNode = null;
 
     this.chunks = [];
     this.totalSamples = 0;
@@ -64,7 +104,6 @@ export class CaptureEngine {
         if (hasHeadset) {
           detected = 'headphones';
         } else if (devices.some((d) => d.kind === 'audiooutput' && !d.label)) {
-          // Before mic permission is granted, labels can be blank; default safely to headphones UI until inspected
           detected = 'headphones';
         }
       }
@@ -84,13 +123,22 @@ export class CaptureEngine {
     return this.outputMode;
   }
 
+  /** Set real-time mic input gain (100% to 350% -> 1.0x to 3.5x). */
+  setInputGain(pct) {
+    const clamped = Math.max(100, Math.min(350, Number(pct)));
+    this.inputGainPct = clamped;
+    if (this.inputGainNode && this.accompaniment.ctx) {
+      this.inputGainNode.gain.setTargetAtTime(clamped / 100, this.accompaniment.ctx.currentTime, 0.015);
+    }
+  }
+
+  /** Always disable OS voice-call filtering (AEC/NS/AGC) so sustained Bansuri & vocal tails survive. */
   getAudioConstraints() {
-    const isHeadphones = this.outputMode === 'headphones';
     return {
       audio: {
         channelCount: 1,
         sampleRate: { ideal: 48000 },
-        echoCancellation: !isHeadphones,
+        echoCancellation: false,
         noiseSuppression: false,
         autoGainControl: false,
       },
@@ -135,20 +183,21 @@ export class CaptureEngine {
     this.totalSamples = 0;
   }
 
-  /** Finalize isolated mic buffer + editable accompaniment metadata snapshot. */
+  /** Finalize isolated, auto-normalized mic buffer + editable accompaniment metadata snapshot. */
   finalizeTake() {
     if (this.state === 'recording') {
       this.pauseRecording();
     }
     this._teardownMicGraph();
 
-    const micSamples = new Float32Array(this.totalSamples);
+    const rawSamples = new Float32Array(this.totalSamples);
     let offset = 0;
     for (const chunk of this.chunks) {
-      micSamples.set(chunk, offset);
+      rawSamples.set(chunk, offset);
       offset += chunk.length;
     }
 
+    const micSamples = normalizeTakeSamples(rawSamples);
     const durationSec = micSamples.length / this.sampleRate;
     this.state = 'idle';
     this.chunks = [];
@@ -177,20 +226,28 @@ export class CaptureEngine {
     this.silentSink.gain.value = 0;
     this.silentSink.connect(ctx.destination);
 
-    // Speaker mode applies gentle 75 Hz bleed-rumble cleanup + distance makeup gain; headphones stay 100% raw
-    let tailNode = this.sourceNode;
+    let head = this.sourceNode;
     if (this.outputMode === 'speaker') {
       this.preFilterNode = ctx.createBiquadFilter();
       this.preFilterNode.type = 'highpass';
       this.preFilterNode.frequency.value = 75;
-
-      this.distanceGainNode = ctx.createGain();
-      this.distanceGainNode.gain.value = 1.45; // +3.2 dB gentle distance compensation
-
-      this.sourceNode.connect(this.preFilterNode);
-      this.preFilterNode.connect(this.distanceGainNode);
-      tailNode = this.distanceGainNode;
+      head.connect(this.preFilterNode);
+      head = this.preFilterNode;
     }
+
+    this.inputGainNode = ctx.createGain();
+    this.inputGainNode.gain.value = this.inputGainPct / 100;
+
+    this.inputLimiterNode = ctx.createDynamicsCompressor();
+    this.inputLimiterNode.threshold.value = -1.5;
+    this.inputLimiterNode.knee.value = 0;
+    this.inputLimiterNode.ratio.value = 16;
+    this.inputLimiterNode.attack.value = 0.002;
+    this.inputLimiterNode.release.value = 0.08;
+
+    head.connect(this.inputGainNode);
+    this.inputGainNode.connect(this.inputLimiterNode);
+    const tailNode = this.inputLimiterNode;
 
     if (ctx.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
       if (!this.workletRegistered) {
@@ -236,25 +293,11 @@ export class CaptureEngine {
   }
 
   _teardownMicGraph() {
-    if (this.captureNode) {
-      try { this.captureNode.disconnect(); } catch {}
-      this.captureNode = null;
-    }
-    if (this.distanceGainNode) {
-      try { this.distanceGainNode.disconnect(); } catch {}
-      this.distanceGainNode = null;
-    }
-    if (this.preFilterNode) {
-      try { this.preFilterNode.disconnect(); } catch {}
-      this.preFilterNode = null;
-    }
-    if (this.sourceNode) {
-      try { this.sourceNode.disconnect(); } catch {}
-      this.sourceNode = null;
-    }
-    if (this.silentSink) {
-      try { this.silentSink.disconnect(); } catch {}
-      this.silentSink = null;
+    for (const nodeKey of ['captureNode', 'inputLimiterNode', 'inputGainNode', 'preFilterNode', 'sourceNode', 'silentSink']) {
+      if (this[nodeKey]) {
+        try { this[nodeKey].disconnect(); } catch {}
+        this[nodeKey] = null;
+      }
     }
     if (this.stream) {
       this.stream.getTracks().forEach((t) => t.stop());

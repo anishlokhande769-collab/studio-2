@@ -95,8 +95,8 @@
                 </div>
                 <div class="col-6 row-inline">
                   <svg class="studio-icon icon-16" style="color: var(--on-surface-variant);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-                  <input id="tanpura-vol" type="range" min="0" max="100" value="72" aria-label="Tanpura volume" class="studio-slider">
-                  <span id="tanpura-vol-readout" class="mono-muted tabular-nums">72%</span>
+                  <input id="tanpura-vol" type="range" min="0" max="200" value="85" aria-label="Tanpura volume" class="studio-slider">
+                  <span id="tanpura-vol-readout" class="mono-muted tabular-nums">85%</span>
                 </div>
               </div>
             </div>
@@ -142,9 +142,9 @@
                 <div class="col-5 section-block" style="gap: 4px;">
                   <div class="row-between">
                     <span class="label-sm">Vol</span>
-                    <span id="tabla-vol-readout" class="mono-muted tabular-nums">65%</span>
+                    <span id="tabla-vol-readout" class="mono-muted tabular-nums">85%</span>
                   </div>
-                  <input id="tabla-vol" type="range" min="0" max="100" value="65" aria-label="Tabla volume" class="studio-slider">
+                  <input id="tabla-vol" type="range" min="0" max="200" value="85" aria-label="Tabla volume" class="studio-slider">
                 </div>
               </div>
             </div>
@@ -164,7 +164,7 @@
 
             <div id="live-waveform" class="waveform-bars" aria-hidden="true"></div>
 
-            <div class="section-block" style="gap: 6px;">
+            <div class="section-block" style="gap: 8px;">
               <div class="row-inline">
                 <svg class="studio-icon icon-16" style="color: var(--on-surface-variant);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
                 <div class="meter-track">
@@ -172,7 +172,12 @@
                 </div>
                 <span id="input-db" class="mono-muted tabular-nums">-inf dB</span>
               </div>
-              <span id="bleed-status-note" class="body-sm">Raw mic capture • Accompaniment isolated</span>
+              <div class="row-inline">
+                <span class="label-sm" style="white-space: nowrap;">Mic Gain</span>
+                <input id="mic-input-gain" type="range" min="100" max="350" value="220" aria-label="Mic input gain" class="studio-slider">
+                <span id="mic-input-gain-readout" class="mono-accent tabular-nums">220%</span>
+              </div>
+              <span id="bleed-status-note" class="body-sm">Raw 48 kHz capture • OS voice filters off</span>
             </div>
           </section>
 
@@ -295,8 +300,8 @@
                 </div>
                 <div class="row-inline">
                   <span class="label-sm">Vol</span>
-                  <input id="edit-tanpura-vol" type="range" min="0" max="100" value="72" aria-label="Post-take Tanpura volume" class="studio-slider">
-                  <span id="edit-tanpura-vol-readout" class="mono-muted tabular-nums">72%</span>
+                  <input id="edit-tanpura-vol" type="range" min="0" max="200" value="85" aria-label="Post-take Tanpura volume" class="studio-slider">
+                  <span id="edit-tanpura-vol-readout" class="mono-muted tabular-nums">85%</span>
                 </div>
               </div>
 
@@ -322,8 +327,8 @@
                 </div>
                 <div class="row-inline">
                   <span class="label-sm">Vol</span>
-                  <input id="edit-tabla-vol" type="range" min="0" max="100" value="65" aria-label="Post-take Tabla volume" class="studio-slider">
-                  <span id="edit-tabla-vol-readout" class="mono-muted tabular-nums">65%</span>
+                  <input id="edit-tabla-vol" type="range" min="0" max="200" value="85" aria-label="Post-take Tabla volume" class="studio-slider">
+                  <span id="edit-tabla-vol-readout" class="mono-muted tabular-nums">85%</span>
                 </div>
               </div>
             </div>
@@ -364,17 +369,17 @@
             <label class="section-block" style="gap: 6px;">
               <div class="row-between">
                 <span class="label-md">Vocal / Instrument Mic</span>
-                <span id="mic-stem-readout" class="mono-accent tabular-nums">88%</span>
+                <span id="mic-stem-readout" class="mono-accent tabular-nums">180%</span>
               </div>
-              <input id="mic-stem-slider" type="range" min="0" max="100" value="88" class="studio-slider">
+              <input id="mic-stem-slider" type="range" min="0" max="300" value="180" class="studio-slider">
             </label>
 
             <label class="section-block" style="gap: 6px;">
               <div class="row-between">
                 <span class="label-md">Tanpura &amp; Tabla</span>
-                <span id="acc-stem-readout" class="mono-accent tabular-nums">64%</span>
+                <span id="acc-stem-readout" class="mono-accent tabular-nums">85%</span>
               </div>
-              <input id="acc-stem-slider" type="range" min="0" max="100" value="64" class="studio-slider">
+              <input id="acc-stem-slider" type="range" min="0" max="200" value="85" class="studio-slider">
             </label>
           </section>
 

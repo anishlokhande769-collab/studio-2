@@ -182,30 +182,37 @@ try {
       document.getElementById('trim-right-mask').style.width,
     ];
 
+    // Test Record Mic Gain (>100%) slider
+    const micInGain = document.getElementById('mic-input-gain');
+    summary.defaultMicInputGain = micInGain.value;
+    micInGain.value = '280';
+    micInGain.dispatchEvent(new Event('input', { bubbles: true }));
+    summary.micInputGainReadout = document.getElementById('mic-input-gain-readout').textContent.trim();
+
     const micSlider = document.getElementById('mic-stem-slider');
-    micSlider.value = '92';
+    micSlider.value = '250';
     micSlider.dispatchEvent(new Event('input', { bubbles: true }));
     const accSlider = document.getElementById('acc-stem-slider');
-    accSlider.value = '55';
+    accSlider.value = '160';
     accSlider.dispatchEvent(new Event('input', { bubbles: true }));
     summary.stemReadouts = [
       document.getElementById('mic-stem-readout').textContent.trim(),
       document.getElementById('acc-stem-readout').textContent.trim(),
     ];
 
-    // Post-take accompaniment editability + bidirectional volume sync
+    // Post-take accompaniment editability + bidirectional volume sync (>100%)
     const editSa = document.getElementById('edit-sa-select');
     editSa.value = 'G';
     editSa.dispatchEvent(new Event('change', { bubbles: true }));
     summary.syncedRecordSummary = document.getElementById('tanpura-summary').textContent.trim();
 
     const editTanpuraVol = document.getElementById('edit-tanpura-vol');
-    editTanpuraVol.value = '42';
+    editTanpuraVol.value = '165';
     editTanpuraVol.dispatchEvent(new Event('input', { bubbles: true }));
     summary.syncedRecordTanpuraVol = document.getElementById('tanpura-vol').value;
 
     const editTablaVol = document.getElementById('edit-tabla-vol');
-    editTablaVol.value = '58';
+    editTablaVol.value = '180';
     editTablaVol.dispatchEvent(new Event('input', { bubbles: true }));
     summary.syncedRecordTablaVol = document.getElementById('tabla-vol').value;
 
@@ -216,18 +223,24 @@ try {
     return summary;
   })()`);
 
-  // Also test real sample loading + live gain nodes + OfflineAudioContext mixdown in browser engine
+  // Also test real sample loading + live gain nodes (>100%) + normalization + OfflineAudioContext mixdown
   const audioExportOk = await evalJs(`(async () => {
     const { AccompanimentEngine } = await import('/src/audio/accompaniment-engine.js');
+    const { normalizeTakeSamples } = await import('/src/audio/capture-engine.js');
     const { renderMasterMixdown, encodeWav24, encodeMp3 } = await import('/src/native/export-bridge.js');
     const acc = new AccompanimentEngine({ sa: 'C#', taal: 'Teentaal', bpm: 96 });
     await acc.loadSamples();
-    acc.setTanpuraVolume(50);
-    acc.setTablaVolume(75);
+    acc.setTanpuraVolume(150);
+    acc.setTablaVolume(175);
     const sr = 48000;
-    const samples = new Float32Array(sr);
+    const raw = new Float32Array(sr);
     for (let i = 0; i < sr; i += 1) {
-      samples[i] = Math.sin((2 * Math.PI * 330 * i) / sr) * 0.3;
+      raw[i] = Math.sin((2 * Math.PI * 330 * i) / sr) * 0.11;
+    }
+    const samples = normalizeTakeSamples(raw);
+    let normPeak = 0;
+    for (let i = 0; i < samples.length; i += 1) {
+      if (Math.abs(samples[i]) > normPeak) normPeak = Math.abs(samples[i]);
     }
     const take = {
       id: 't1',
@@ -239,17 +252,19 @@ try {
     };
     const buf = await renderMasterMixdown(take, {
       noiseRemoval: true,
-      preset: 'Intimate Baithak',
+      preset: 'Raw Acoustic',
       trimStartPct: 0,
       trimEndPct: 100,
-      micVolume: 88,
-      accVolume: 64,
+      micVolume: 220,
+      accVolume: 140,
     }, acc);
     const wav = encodeWav24(buf);
     const mp3 = encodeMp3(buf);
     return {
       loadedSamples: acc.buffers.size,
       hasGainNodes: Boolean(acc.tanpuraGainNode && acc.tablaGainNode),
+      tanpuraGainVal: acc.params.tanpuraVol / 100,
+      normPeak: Number(normPeak.toFixed(3)),
       channels: buf.numberOfChannels,
       sr: buf.sampleRate,
       wavSize: wav.size,
@@ -283,13 +298,17 @@ try {
   assert.equal(report.noiseAfterToggle, 'false');
   assert.equal(report.activePreset, 'Warm Classical Vocal');
   assert.deepEqual(report.trimMasks, ['15%', '15%']);
-  assert.deepEqual(report.stemReadouts, ['92%', '55%']);
+  assert.equal(report.defaultMicInputGain, '220');
+  assert.equal(report.micInputGainReadout, '280%');
+  assert.deepEqual(report.stemReadouts, ['250%', '160%']);
   assert.equal(report.syncedRecordSummary, 'G +5ct • Ma');
-  assert.equal(report.syncedRecordTanpuraVol, '42');
-  assert.equal(report.syncedRecordTablaVol, '58');
+  assert.equal(report.syncedRecordTanpuraVol, '165');
+  assert.equal(report.syncedRecordTablaVol, '180');
   assert.equal(report.toastText, 'Record a take before exporting.');
   assert.equal(audioExportOk.loadedSamples, 14);
   assert.equal(audioExportOk.hasGainNodes, true);
+  assert.equal(audioExportOk.tanpuraGainVal, 1.5);
+  assert.ok(audioExportOk.normPeak >= 0.5, 'Normalized buffer peak must be >= 0.5');
   assert.equal(audioExportOk.channels, 2);
   assert.equal(audioExportOk.sr, 48000);
   assert.ok(audioExportOk.wavSize > 44);

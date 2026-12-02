@@ -228,7 +228,7 @@ function createImpulseResponse(ctx, durationSec, decay, lpFreq, preDelaySec = 0.
 
 /**
  * Shared non-destructive Mic Polish DSP chain (used by both live playback & OfflineAudioContext export).
- * Returns { input, disconnect } connected into outputNode.
+ * Always includes: 85 Hz HPF rumble cut -> +2.5 dB @ 3.0 kHz presence shelf -> preset shaping -> -1.5 dBFS brickwall limiter.
  */
 export function buildMicPolishChain(ctx, presetName, outputNode) {
   const input = ctx.createGain();
@@ -244,16 +244,26 @@ export function buildMicPolishChain(ctx, presetName, outputNode) {
     return f;
   };
 
-  const makeComp = (threshold, ratio) => {
+  const makeComp = (threshold, ratio, attack = 0.008, release = 0.16, knee = 10) => {
     const c = ctx.createDynamicsCompressor();
     c.threshold.value = threshold;
-    c.knee.value = 10;
+    c.knee.value = knee;
     c.ratio.value = ratio;
-    c.attack.value = 0.008;
-    c.release.value = 0.16;
+    c.attack.value = attack;
+    c.release.value = release;
     nodes.push(c);
     return c;
   };
+
+  // Studio clarity front-end: 85 Hz rumble filter + +2.5 dB presence shelf at 3.0 kHz
+  const rumbleHpf = makeEq('highpass', 85, 0, 0.707);
+  const clarityShelf = makeEq('highshelf', 3000, 2.5, 0.707);
+  input.connect(rumbleHpf);
+  rumbleHpf.connect(clarityShelf);
+
+  // Fast anti-clip brickwall limiter at -1.5 dBFS
+  const limiter = makeComp(-1.5, 20, 0.002, 0.08, 0);
+  limiter.connect(outputNode);
 
   const addAmbience = (sourceNode, durationSec, decay, lpFreq, wetAmount, preDelay = 0.012) => {
     const dry = ctx.createGain();
@@ -266,8 +276,8 @@ export function buildMicPolishChain(ctx, presetName, outputNode) {
     sourceNode.connect(dry);
     sourceNode.connect(convolver);
     convolver.connect(wet);
-    dry.connect(outputNode);
-    wet.connect(outputNode);
+    dry.connect(limiter);
+    wet.connect(limiter);
     nodes.push(dry, wet, convolver);
   };
 
@@ -276,7 +286,7 @@ export function buildMicPolishChain(ctx, presetName, outputNode) {
       const lowBody = makeEq('peaking', 220, 2.0, 0.9);
       const presence = makeEq('peaking', 3200, 1.5, 1.0);
       const comp = makeComp(-18, 2.4);
-      input.connect(lowBody);
+      clarityShelf.connect(lowBody);
       lowBody.connect(presence);
       presence.connect(comp);
       addAmbience(comp, 0.55, 2.8, 3800, 0.14, 0.008);
@@ -285,17 +295,17 @@ export function buildMicPolishChain(ctx, presetName, outputNode) {
     case 'Concert Hall': {
       const air = makeEq('highshelf', 6200, 2.0);
       const comp = makeComp(-16, 3.0);
-      input.connect(air);
+      clarityShelf.connect(air);
       air.connect(comp);
       addAmbience(comp, 1.55, 2.2, 5200, 0.25, 0.022);
       break;
     }
     case 'Crisp Bansuri': {
       const hp = makeEq('highpass', 110, 0, 0.707);
-      const breath = makeEq('peaking', 2800, 3.0, 1.1);
-      const sparkle = makeEq('highshelf', 6000, 2.5);
+      const breath = makeEq('peaking', 2800, 2.5, 1.1);
+      const sparkle = makeEq('highshelf', 6000, 2.0);
       const comp = makeComp(-19, 2.2);
-      input.connect(hp);
+      clarityShelf.connect(hp);
       hp.connect(breath);
       breath.connect(sparkle);
       sparkle.connect(comp);
@@ -305,9 +315,9 @@ export function buildMicPolishChain(ctx, presetName, outputNode) {
     case 'Warm Classical Vocal': {
       const warmth = makeEq('peaking', 165, 3.0, 0.85);
       const mudCut = makeEq('peaking', 440, -1.6, 1.1);
-      const proj = makeEq('peaking', 2200, 2.5, 0.9);
+      const proj = makeEq('peaking', 2200, 2.2, 0.9);
       const comp = makeComp(-17, 2.8);
-      input.connect(warmth);
+      clarityShelf.connect(warmth);
       warmth.connect(mudCut);
       mudCut.connect(proj);
       proj.connect(comp);
@@ -316,9 +326,7 @@ export function buildMicPolishChain(ctx, presetName, outputNode) {
     }
     case 'Raw Acoustic':
     default: {
-      const ceiling = makeComp(-2, 1.5);
-      input.connect(ceiling);
-      ceiling.connect(outputNode);
+      clarityShelf.connect(limiter);
       break;
     }
   }
@@ -367,8 +375,8 @@ export class PolishPlayer {
       preset: 'Intimate Baithak',
       trimStartPct: 0,
       trimEndPct: 100,
-      micVolume: 88,
-      accVolume: 64,
+      micVolume: 180,
+      accVolume: 85,
     };
 
     this.isPlaying = false;
@@ -415,13 +423,13 @@ export class PolishPlayer {
     Object.assign(this.state, patch);
 
     if (this.micGain && this.accompaniment.ctx) {
-      this.micGain.gain.setTargetAtTime(this.state.micVolume / 100, this.accompaniment.ctx.currentTime, 0.02);
+      this.micGain.gain.setTargetAtTime(this.state.micVolume / 100, this.accompaniment.ctx.currentTime, 0.015);
     }
     if (this.accompaniment.bus && this.accompaniment.ctx) {
       this.accompaniment.bus.masterGain.gain.setTargetAtTime(
-        (this.state.accVolume / 100) * 0.95,
+        this.state.accVolume / 100,
         this.accompaniment.ctx.currentTime,
-        0.02
+        0.015
       );
     }
 
@@ -456,14 +464,14 @@ export class PolishPlayer {
 
     this.micGain = ctx.createGain();
     this.micGain.gain.value = this.state.micVolume / 100;
-    this.micGain.connect(ctx.destination);
 
-    this.polishChain = buildMicPolishChain(ctx, this.state.preset, this.micGain);
-    this.micSource.connect(this.polishChain.input);
+    this.polishChain = buildMicPolishChain(ctx, this.state.preset, ctx.destination);
+    this.micSource.connect(this.micGain);
+    this.micGain.connect(this.polishChain.input);
 
     // Sync accompaniment master balance & metadata
     this.accompaniment.updateParams(this.take.accompanimentMeta);
-    this.accompaniment.bus.masterGain.gain.setValueAtTime((this.state.accVolume / 100) * 0.95, ctx.currentTime);
+    this.accompaniment.bus.masterGain.gain.setValueAtTime(this.state.accVolume / 100, ctx.currentTime);
 
     const when = ctx.currentTime + 0.04;
     this.startedAtCtxTime = when;

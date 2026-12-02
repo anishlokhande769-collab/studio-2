@@ -129,8 +129,8 @@ function setPillGroupActive(selector, matchAttr, value) {
     setSvgIcon(outputIcon, isHp ? 'headphones' : 'speaker');
     outputLabel.textContent = isHp ? 'Headphones' : 'Speaker';
     bleedNote.textContent = isHp
-      ? 'Raw mic capture • Accompaniment isolated'
-      : 'Speaker mode • Acoustic bleed guard active';
+      ? 'Raw 48 kHz capture • OS voice filters off'
+      : 'Speaker 48 kHz • OS voice filters off + 75 Hz HPF';
   }
 
   capture.onRouteChange = renderOutputMode;
@@ -334,6 +334,14 @@ function setPillGroupActive(selector, matchAttr, value) {
   const timerDisplay = $('timer-display');
   const meterFill = $('input-meter-fill');
   const inputDb = $('input-db');
+  const micInputGainSlider = $('mic-input-gain');
+  const micInputGainReadout = $('mic-input-gain-readout');
+
+  micInputGainSlider.addEventListener('input', (e) => {
+    const val = Number(e.target.value);
+    capture.setInputGain(val);
+    micInputGainReadout.textContent = `${val}%`;
+  });
 
   capture.onMeter = (db, norm) => {
     meterFill.style.width = `${Math.round(norm * 100)}%`;

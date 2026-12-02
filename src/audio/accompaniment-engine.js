@@ -153,11 +153,11 @@ export class AccompanimentEngine {
       sa: 'C#',
       cents: 0,
       string: 'Pa',
-      tanpuraVol: 72,
+      tanpuraVol: 85,
       tablaOn: true,
       taal: 'Teentaal',
       bpm: 96,
-      tablaVol: 65,
+      tablaVol: 85,
       ...initialParams,
     };
     this.ctx = null;
@@ -261,22 +261,22 @@ export class AccompanimentEngine {
     return { ...this.params };
   }
 
-  /** Instantaneous Tanpura volume update via setTargetAtTime(..., 0.015). */
+  /** Instantaneous Tanpura volume update via setTargetAtTime(..., 0.015) up to 200%. */
   setTanpuraVolume(vol) {
-    const clamped = Math.max(0, Math.min(100, Number(vol)));
+    const clamped = Math.max(0, Math.min(200, Number(vol)));
     this.params.tanpuraVol = clamped;
     if (this.ctx && this.tanpuraGainNode) {
-      const gain = this.params.tanpuraOn ? (clamped / 100) * 0.92 : 0;
+      const gain = this.params.tanpuraOn ? clamped / 100 : 0;
       this.tanpuraGainNode.gain.setTargetAtTime(gain, this.ctx.currentTime, 0.015);
     }
   }
 
-  /** Instantaneous Tabla volume update via setTargetAtTime(..., 0.015). */
+  /** Instantaneous Tabla volume update via setTargetAtTime(..., 0.015) up to 200%. */
   setTablaVolume(vol) {
-    const clamped = Math.max(0, Math.min(100, Number(vol)));
+    const clamped = Math.max(0, Math.min(200, Number(vol)));
     this.params.tablaVol = clamped;
     if (this.ctx && this.tablaGainNode) {
-      const gain = this.params.tablaOn ? (clamped / 100) * 0.95 : 0;
+      const gain = this.params.tablaOn ? clamped / 100 : 0;
       this.tablaGainNode.gain.setTargetAtTime(gain, this.ctx.currentTime, 0.015);
     }
   }
@@ -289,8 +289,8 @@ export class AccompanimentEngine {
   _applyGains() {
     if (!this.ctx || !this.tanpuraGainNode || !this.tablaGainNode) return;
     const now = this.ctx.currentTime;
-    const tVol = this.params.tanpuraOn ? (this.params.tanpuraVol / 100) * 0.92 : 0;
-    const bVol = this.params.tablaOn ? (this.params.tablaVol / 100) * 0.95 : 0;
+    const tVol = this.params.tanpuraOn ? this.params.tanpuraVol / 100 : 0;
+    const bVol = this.params.tablaOn ? this.params.tablaVol / 100 : 0;
     this.tanpuraGainNode.gain.setTargetAtTime(tVol, now, 0.015);
     this.tablaGainNode.gain.setTargetAtTime(bVol, now, 0.015);
   }
@@ -420,8 +420,8 @@ export class AccompanimentEngine {
     const bus = createAccompanimentBus(offlineCtx, destinationNode);
     const tGain = offlineCtx.createGain();
     const bGain = offlineCtx.createGain();
-    tGain.gain.value = p.tanpuraOn ? (p.tanpuraVol / 100) * 0.92 : 0;
-    bGain.gain.value = p.tablaOn ? (p.tablaVol / 100) * 0.95 : 0;
+    tGain.gain.value = p.tanpuraOn ? p.tanpuraVol / 100 : 0;
+    bGain.gain.value = p.tablaOn ? p.tablaVol / 100 : 0;
     tGain.connect(bus.input);
     bGain.connect(bus.input);
 

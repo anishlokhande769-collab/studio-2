@@ -4,6 +4,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 import { getSaFrequency, TAAL_PATTERNS, FIRST_STRING_RATIOS, SAMPLE_MANIFEST } from '../src/audio/accompaniment-engine.js';
+import { CaptureEngine, normalizeTakeSamples } from '../src/audio/capture-engine.js';
 import { processNoiseRemoval, STUDIO_PRESETS, computeWaveformPeaks } from '../src/audio/polish-dsp.js';
 import { encodeWav24 } from '../src/native/export-bridge.js';
 
@@ -95,4 +96,30 @@ assert.equal(wavBlob.size, 44 + 480 * 2 * 3, '24-bit stereo WAV size mismatch');
 const hdr = new DataView(await wavBlob.arrayBuffer());
 assert.equal(hdr.getUint32(24, true), 48000);
 assert.equal(hdr.getUint16(34, true), 24);
-console.log('DSP, noise removal, waveform & 24-bit WAV checks OK.');
+
+// Capture constraints & Smart Normalization assertions
+const cap = new CaptureEngine(null);
+for (const mode of ['headphones', 'speaker']) {
+  cap.outputMode = mode;
+  const c = cap.getAudioConstraints().audio;
+  assert.equal(c.echoCancellation, false, `${mode}: echoCancellation must stay false`);
+  assert.equal(c.noiseSuppression, false, `${mode}: noiseSuppression must stay false`);
+  assert.equal(c.autoGainControl, false, `${mode}: autoGainControl must stay false`);
+}
+
+const softTake = new Float32Array(4800);
+for (let i = 0; i < softTake.length; i += 1) {
+  softTake[i] = Math.sin((2 * Math.PI * 440 * i) / 48000) * 0.1;
+}
+const normSoft = normalizeTakeSamples(softTake);
+let peakSoft = 0;
+for (let i = 0; i < normSoft.length; i += 1) {
+  if (Math.abs(normSoft[i]) > peakSoft) peakSoft = Math.abs(normSoft[i]);
+}
+assert.ok(peakSoft >= 0.5 && peakSoft <= 0.96, `Normalized peak should hit target range (got ${peakSoft})`);
+
+const quietNoise = new Float32Array(1000).fill(0.001);
+const normQuiet = normalizeTakeSamples(quietNoise);
+assert.ok(Math.abs(normQuiet[0]) <= 0.0081, `Auto-boost must cap at +18 dB (got ${normQuiet[0]})`);
+
+console.log('DSP, noise removal, normalization, waveform & 24-bit WAV checks OK.');

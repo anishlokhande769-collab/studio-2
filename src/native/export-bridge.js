@@ -36,15 +36,15 @@ export async function renderMasterMixdown(take, editState, accompanimentEngine, 
   micSource.buffer = micBuf;
   const micGain = offlineCtx.createGain();
   micGain.gain.value = editState.micVolume / 100;
-  micGain.connect(masterBus);
 
-  const chain = buildMicPolishChain(offlineCtx, editState.preset, micGain);
-  micSource.connect(chain.input);
+  const chain = buildMicPolishChain(offlineCtx, editState.preset, masterBus);
+  micSource.connect(micGain);
+  micGain.connect(chain.input);
   micSource.start(0);
 
   // 2. Accompaniment stem (synchronized at trimStartSec with editable post-take metadata)
   const accGain = offlineCtx.createGain();
-  accGain.gain.value = (editState.accVolume / 100) * 0.95;
+  accGain.gain.value = editState.accVolume / 100;
   accGain.connect(masterBus);
   await accompanimentEngine.renderOffline(
     offlineCtx,
