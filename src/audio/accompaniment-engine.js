@@ -421,6 +421,31 @@ function scheduleVariationFill(ctx, busInput, matraTime, beatSec, strokeOpts, cy
   }
 }
 
+function scheduleMetronomeClick(ctx, targetNode, when, isBeatOne) {
+  const osc = ctx.createOscillator();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(isBeatOne ? 1240 : 860, when);
+  osc.frequency.exponentialRampToValueAtTime(isBeatOne ? 880 : 620, when + 0.028);
+
+  const env = ctx.createGain();
+  env.gain.setValueAtTime(0.0001, when);
+  env.gain.linearRampToValueAtTime(isBeatOne ? 0.52 : 0.36, when + 0.002);
+  env.gain.exponentialRampToValueAtTime(0.0001, when + (isBeatOne ? 0.042 : 0.032));
+
+  osc.connect(env);
+  env.connect(targetNode);
+  osc.start(when);
+  osc.stop(when + 0.05);
+}
+
+function triggerHapticTap(isBeatOne) {
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate(isBeatOne ? 18 : 10);
+    } catch {}
+  }
+}
+
 export class AccompanimentEngine {
   constructor(initialParams = {}) {
     this.params = {
@@ -433,6 +458,10 @@ export class AccompanimentEngine {
       taal: 'Teentaal',
       bpm: 96,
       tablaVol: 85,
+      metroOn: false,
+      metroBpm: 100,
+      metroBeatsPerBar: 4,
+      metroVol: 85,
       ...initialParams,
     };
     this.ctx = null;
@@ -441,6 +470,8 @@ export class AccompanimentEngine {
     this.tanpuraStringFilter = null;
     this.tablaGainNode = null;
     this.tablaBus = null;
+    this.metroGainNode = null;
+    this.metroSpeakerSafe = false;
 
     this.tanpuraSource = null;
     this.tablaLoopSource = null;
@@ -459,7 +490,10 @@ export class AccompanimentEngine {
     this.uiTimers = new Set();
     this.nextBeatTime = 0;
     this.beatStep = 0;
+    this.nextMetroTime = 0;
+    this.metroStep = 0;
     this.onBeatCallback = null;
+    this.onMetroBeatCallback = null;
   }
 
   /** Pre-fetch real Tanpura MP3s, Tabla stroke WAVs, Tabla loop MP3s, and loop manifest. */
@@ -496,6 +530,9 @@ export class AccompanimentEngine {
 
       this.tablaGainNode = this.ctx.createGain();
       this.tablaGainNode.connect(this.bus.input);
+
+      this.metroGainNode = this.ctx.createGain();
+      this.metroGainNode.connect(this.bus.input);
 
       this._applyFirstStringTone();
       this._applyGains();
@@ -548,6 +585,25 @@ export class AccompanimentEngine {
 
   setOnBeat(cb) {
     this.onBeatCallback = cb;
+  }
+
+  setOnMetroBeat(cb) {
+    this.onMetroBeatCallback = cb;
+  }
+
+  setMetronomeSpeakerSafe(active) {
+    this.metroSpeakerSafe = Boolean(active);
+    this._applyGains();
+  }
+
+  /** Instantaneous Metronome volume update via setTargetAtTime(..., 0.015) up to 200%. */
+  setMetronomeVolume(vol) {
+    const clamped = clamp(Number(vol), 0, 200);
+    this.params.metroVol = clamped;
+    if (this.ctx && this.metroGainNode) {
+      const gain = (this.params.metroOn && !this.metroSpeakerSafe) ? clamped / 100 : 0;
+      this.metroGainNode.gain.setTargetAtTime(gain, this.ctx.currentTime, 0.015);
+    }
   }
 
   getParams() {
@@ -612,8 +668,12 @@ export class AccompanimentEngine {
     const now = this.ctx.currentTime;
     const tVol = this.params.tanpuraOn ? this.params.tanpuraVol / 100 : 0;
     const bVol = this.params.tablaOn ? this.params.tablaVol / 100 : 0;
+    const mVol = (this.params.metroOn && !this.metroSpeakerSafe) ? this.params.metroVol / 100 : 0;
     this.tanpuraGainNode.gain.setTargetAtTime(tVol, now, 0.015);
     this.tablaGainNode.gain.setTargetAtTime(bVol, now, 0.015);
+    if (this.metroGainNode) {
+      this.metroGainNode.gain.setTargetAtTime(mVol, now, 0.015);
+    }
   }
 
   _getLoopPitchRate(taalId, scaleNote = this.params.sa, cents = this.params.cents) {
@@ -712,8 +772,18 @@ export class AccompanimentEngine {
     this.beatStep = totalBeatsElapsed;
     this.nextBeatTime = now + (beatRemainder > 0.005 ? beatDur - beatRemainder : 0);
 
-    this.schedulerId = window.setInterval(() => this._scheduleTablaAhead(taalKey, taalId, pattern), 25);
-    this._scheduleTablaAhead(taalKey, taalId, pattern);
+    const metroDur = 60 / clamp(this.params.metroBpm || 100, 40, 240);
+    const totalMetroElapsed = Math.floor(Math.max(0, offsetSec) / metroDur);
+    const metroRemainder = Math.max(0, offsetSec) - totalMetroElapsed * metroDur;
+    this.metroStep = totalMetroElapsed;
+    this.nextMetroTime = now + (metroRemainder > 0.005 ? metroDur - metroRemainder : 0);
+
+    const tick = () => {
+      this._scheduleTablaAhead(taalKey, taalId, pattern);
+      this._scheduleMetronomeAhead();
+    };
+    this.schedulerId = window.setInterval(tick, 25);
+    tick();
   }
 
   stop() {
@@ -790,6 +860,35 @@ export class AccompanimentEngine {
 
       this.beatStep += 1;
       this.nextBeatTime += beatSec;
+    }
+  }
+
+  _scheduleMetronomeAhead() {
+    if (!this.isRunning || !this.ctx || !this.params.metroOn) return;
+    const lookahead = this.ctx.currentTime + 0.12;
+    const metroDur = 60 / clamp(this.params.metroBpm || 100, 40, 240);
+    const beatsPerBar = clamp(this.params.metroBeatsPerBar || 4, 2, 8);
+
+    while (this.nextMetroTime < lookahead) {
+      const beatNum = (this.metroStep % beatsPerBar) + 1;
+      const isBeatOne = beatNum === 1;
+
+      if (!this.metroSpeakerSafe && this.metroGainNode && this.params.metroVol > 0) {
+        scheduleMetronomeClick(this.ctx, this.metroGainNode, this.nextMetroTime, isBeatOne);
+      }
+
+      const delayMs = Math.max(0, (this.nextMetroTime - this.ctx.currentTime) * 1000);
+      const safeNow = this.metroSpeakerSafe;
+      const tid = window.setTimeout(() => {
+        this.uiTimers.delete(tid);
+        if (!this.isRunning) return;
+        if (safeNow) triggerHapticTap(isBeatOne);
+        this.onMetroBeatCallback?.(beatNum, isBeatOne, beatsPerBar, safeNow);
+      }, delayMs);
+      this.uiTimers.add(tid);
+
+      this.metroStep += 1;
+      this.nextMetroTime += metroDur;
     }
   }
 
@@ -896,6 +995,27 @@ export class AccompanimentEngine {
           }
         }
         t += beatSec;
+        step += 1;
+      }
+    }
+
+    // 3. Offline Metronome stem (always audible in master mixdown when enabled, even if speaker-safe during recording)
+    if (p.metroOn && p.metroVol > 0) {
+      const mGain = offlineCtx.createGain();
+      mGain.gain.setValueAtTime(p.metroVol / 100, 0);
+      mGain.connect(bus.input);
+
+      const metroDur = 60 / clamp(p.metroBpm || 100, 40, 240);
+      const beatsPerBar = clamp(p.metroBeatsPerBar || 4, 2, 8);
+      const firstBeat = Math.floor(Math.max(0, offsetSec) / metroDur);
+      const remainder = Math.max(0, offsetSec) - firstBeat * metroDur;
+      let t = remainder > 0.005 ? metroDur - remainder : 0;
+      let step = firstBeat;
+
+      while (t < durationSec - 0.01) {
+        const beatNum = (step % beatsPerBar) + 1;
+        scheduleMetronomeClick(offlineCtx, mGain, t, beatNum === 1);
+        t += metroDur;
         step += 1;
       }
     }

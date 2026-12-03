@@ -3,9 +3,23 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-import { getSaFrequency, TAAL_PATTERNS, FIRST_STRING_RATIOS, SAMPLE_MANIFEST } from '../src/audio/accompaniment-engine.js';
-import { CaptureEngine, normalizeTakeSamples, pickInputDevice } from '../src/audio/capture-engine.js';
-import { processNoiseRemoval, STUDIO_PRESETS, computeWaveformPeaks } from '../src/audio/polish-dsp.js';
+import { AccompanimentEngine, getSaFrequency, TAAL_PATTERNS, FIRST_STRING_RATIOS, SAMPLE_MANIFEST } from '../src/audio/accompaniment-engine.js';
+import {
+  CaptureEngine,
+  normalizeTakeSamples,
+  pickInputDevice,
+  classifyOutputRoute,
+  OUTPUT_ROUTE_SPEAKER,
+  OUTPUT_ROUTE_WIRED,
+  OUTPUT_ROUTE_BLUETOOTH,
+} from '../src/audio/capture-engine.js';
+import {
+  processNoiseRemoval,
+  STUDIO_PRESETS,
+  computeWaveformPeaks,
+  computeSampleOffset,
+  buildAlignedMicSlice,
+} from '../src/audio/polish-dsp.js';
 import { encodeWav24 } from '../src/native/export-bridge.js';
 
 const root = process.cwd();
@@ -134,4 +148,35 @@ const quietNoise = new Float32Array(1000).fill(0.001);
 const normQuiet = normalizeTakeSamples(quietNoise);
 assert.ok(Math.abs(normQuiet[0]) <= 0.0081, `Auto-boost must cap at +18 dB (got ${normQuiet[0]})`);
 
-console.log('DSP, noise removal, normalization, waveform & 24-bit WAV checks OK.');
+// 3-state Output Route classification assertions
+assert.equal(classifyOutputRoute([]), OUTPUT_ROUTE_SPEAKER);
+assert.equal(classifyOutputRoute([{ kind: 'audiooutput', label: '' }]), OUTPUT_ROUTE_SPEAKER);
+assert.equal(classifyOutputRoute([{ kind: 'audiooutput', label: 'USB-C Wired Headset' }]), OUTPUT_ROUTE_WIRED);
+assert.equal(
+  classifyOutputRoute([
+    { kind: 'audiooutput', label: 'Headset Earphone' },
+    { kind: 'audiooutput', label: 'Sony WH-1000XM5 Bluetooth A2DP' },
+  ]),
+  OUTPUT_ROUTE_BLUETOOTH
+);
+
+// Metronome speaker-safe zero-bleed state assertions
+const metroAcc = new AccompanimentEngine({ metroOn: true, metroBpm: 120, metroBeatsPerBar: 5, metroVol: 140 });
+assert.equal(metroAcc.params.metroOn, true);
+assert.equal(metroAcc.params.metroBeatsPerBar, 5);
+metroAcc.setMetronomeSpeakerSafe(true);
+assert.equal(metroAcc.metroSpeakerSafe, true);
+metroAcc.setMetronomeSpeakerSafe(false);
+assert.equal(metroAcc.metroSpeakerSafe, false);
+
+// Mic Sync Offset sample alignment math (-140 ms BT compensation @ 48 kHz)
+assert.equal(computeSampleOffset(-140, 48000), -6720);
+assert.equal(computeSampleOffset(100, 48000), 4800);
+const impulse = new Float32Array(48000);
+impulse[6720] = 0.75;
+const alignedEarlier = buildAlignedMicSlice(impulse, 0, 0.5, -140, 48000);
+assert.equal(alignedEarlier[0], 0.75, '-140 ms offset must shift sample 6720 to index 0');
+const alignedDelayed = buildAlignedMicSlice(impulse, 0, 0.5, 100, 48000);
+assert.equal(alignedDelayed[6720 + 4800], 0.75, '+100 ms offset must delay sample by 4800 samples');
+
+console.log('DSP, noise removal, route states, metronome, latency offset & 24-bit WAV checks OK.');

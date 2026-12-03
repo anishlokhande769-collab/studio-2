@@ -1,8 +1,25 @@
 // Isolated 48 kHz Mono Mic Capture Engine (built-in acoustic mic pinning + auto-normalization)
 
-const HEADSET_PATTERN = /(headphone|headset|earphone|earbud|airpod|buds|bluetooth|a2dp|hands-free|usb audio|dac|wired)/i;
+const BLUETOOTH_ROUTE_PATTERN = /(bluetooth|a2dp|airpod|buds|hands-?free|\bsco\b)/i;
+const WIRED_ROUTE_PATTERN = /(headphone|headset|earphone|earpod|earbud|usb|wired|dac|line out)/i;
 const EXTERNAL_MIC_EXCLUDE = /(bluetooth|sco|hands-?free|headset|earphone|earbud|airpod|buds|communications)/i;
 const BUILTIN_MIC_PREFER = /(built-?in|bottom|internal|phone|camcorder|primary|mic\s*1|default)/i;
+
+export const OUTPUT_ROUTE_SPEAKER = 'Phone Speaker';
+export const OUTPUT_ROUTE_WIRED = 'Wired Headset';
+export const OUTPUT_ROUTE_BLUETOOTH = 'Bluetooth';
+
+/**
+ * Classify the active playback route from enumerated devices. Unlabeled or unknown devices
+ * resolve to 'Phone Speaker' (the conservative route: it enables the speaker-safe metronome).
+ * Bluetooth outranks wired because a connected BT headset also exposes a headset-like label.
+ */
+export function classifyOutputRoute(devices = []) {
+  const labeled = devices.filter((d) => d && (d.kind === 'audiooutput' || d.kind === 'audioinput') && d.label);
+  if (labeled.some((d) => BLUETOOTH_ROUTE_PATTERN.test(d.label))) return OUTPUT_ROUTE_BLUETOOTH;
+  if (labeled.some((d) => WIRED_ROUTE_PATTERN.test(d.label))) return OUTPUT_ROUTE_WIRED;
+  return OUTPUT_ROUTE_SPEAKER;
+}
 
 const TARGET_PEAK_LINEAR = Math.pow(10, -3.0 / 20); // -3.0 dBFS (~0.7079)
 const MAX_AUTO_BOOST = Math.pow(10, 18.0 / 20);    // +18 dB cap (~7.943x)
@@ -80,7 +97,8 @@ export function pickInputDevice(devices = [], preference = 'phone') {
 export class CaptureEngine {
   constructor(accompanimentEngine) {
     this.accompaniment = accompanimentEngine;
-    this.outputMode = 'headphones';     // 'headphones' | 'speaker'
+    this.outputRoute = OUTPUT_ROUTE_SPEAKER; // 'Phone Speaker' | 'Wired Headset' | 'Bluetooth'
+    this.outputMode = 'speaker';        // derived from outputRoute: 'speaker' | 'headphones'
     this.micSourcePreference = 'phone'; // 'phone' (Recommended) | 'headset'
     this.inputGainPct = 220;            // 100%..350%
 
@@ -112,30 +130,31 @@ export class CaptureEngine {
 
   /** Detect wired/USB-C/Bluetooth headphones vs. unplugged phone speaker. */
   async detectOutputRoute() {
-    let detected = 'speaker';
+    let route = OUTPUT_ROUTE_SPEAKER;
     try {
       if (navigator.mediaDevices?.enumerateDevices) {
-        const devices = await navigator.mediaDevices.enumerateDevices();
-        const hasHeadset = devices.some(
-          (d) => (d.kind === 'audiooutput' || d.kind === 'audioinput') && HEADSET_PATTERN.test(d.label || '')
-        );
-        if (hasHeadset) {
-          detected = 'headphones';
-        } else if (devices.some((d) => d.kind === 'audiooutput' && !d.label)) {
-          detected = 'headphones';
-        }
+        route = classifyOutputRoute(await navigator.mediaDevices.enumerateDevices());
       }
     } catch {
-      detected = 'headphones';
+      route = OUTPUT_ROUTE_SPEAKER;
     }
 
-    this.outputMode = detected;
+    this.outputRoute = route;
+    this.outputMode = route === OUTPUT_ROUTE_SPEAKER ? 'speaker' : 'headphones';
+    if (route === OUTPUT_ROUTE_SPEAKER && this.micSourcePreference === 'headset') {
+      this.micSourcePreference = 'phone';
+    }
     this._emitRouteState();
-    return this.outputMode;
+    return this.outputRoute;
   }
 
-  /** Toggle between Phone Studio Mic (Recommended) and Headset Mic. */
+  /** Toggle between Phone Studio Mic (Recommended) and Headset Mic when a headset is connected. */
   toggleMicPreference() {
+    if (this.outputRoute === OUTPUT_ROUTE_SPEAKER) {
+      this.micSourcePreference = 'phone';
+      this._emitRouteState();
+      return null;
+    }
     this.micSourcePreference = this.micSourcePreference === 'phone' ? 'headset' : 'phone';
     this._emitRouteState();
     return this.micSourcePreference;
@@ -143,6 +162,7 @@ export class CaptureEngine {
 
   _emitRouteState() {
     this.onRouteChange?.({
+      outputRoute: this.outputRoute,
       outputMode: this.outputMode,
       micSourcePreference: this.micSourcePreference,
     });
@@ -273,6 +293,7 @@ export class CaptureEngine {
       sampleRate: this.sampleRate,
       micSamples,
       durationSec,
+      outputRoute: this.outputRoute,
       outputMode: this.outputMode,
       micSourcePreference: this.micSourcePreference,
       accompanimentMeta: { ...acc },

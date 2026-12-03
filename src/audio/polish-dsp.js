@@ -363,6 +363,33 @@ export function computeWaveformPeaks(samples, barCount = 35) {
   return peaks.map((p) => Math.max(14, Math.min(96, Math.round((p / maxPeak) * 92))));
 }
 
+/** Compute signed sample offset from milliseconds (negative shifts mic earlier, e.g. -140 ms BT). */
+export function computeSampleOffset(offsetMs = 0, sampleRate = 48000) {
+  return Math.round((Number(offsetMs || 0) / 1000) * sampleRate);
+}
+
+/**
+ * Extract [trimStartSec, trimEndSec) from micSamples aligned by offsetMs relative to accompaniment.
+ * Negative offsetMs advances mic earlier (compensating Bluetooth A2DP playback delay).
+ */
+export function buildAlignedMicSlice(samples, trimStartSec, trimEndSec, offsetMs = 0, sampleRate = 48000) {
+  const startIdx = Math.floor(trimStartSec * sampleRate);
+  const endIdx = Math.max(startIdx + 1, Math.ceil(trimEndSec * sampleRate));
+  const outLen = endIdx - startIdx;
+  const shiftSamples = computeSampleOffset(offsetMs, sampleRate);
+  if (shiftSamples === 0) {
+    return samples.slice(startIdx, Math.min(samples.length, endIdx));
+  }
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i += 1) {
+    const srcIdx = startIdx + i - shiftSamples;
+    if (srcIdx >= 0 && srcIdx < samples.length) {
+      out[i] = samples[srcIdx];
+    }
+  }
+  return out;
+}
+
 /** Live Edit & Polish playback engine coordinating polished Mic stem + synced Accompaniment stem. */
 export class PolishPlayer {
   constructor(accompanimentEngine) {
@@ -377,6 +404,7 @@ export class PolishPlayer {
       trimEndPct: 100,
       micVolume: 180,
       accVolume: 85,
+      micOffsetMs: 0,
     };
 
     this.isPlaying = false;
@@ -399,6 +427,7 @@ export class PolishPlayer {
     this.playheadSec = 0;
     this.state.trimStartPct = 0;
     this.state.trimEndPct = 100;
+    this.state.micOffsetMs = 0;
   }
 
   getActiveMicSamples() {
@@ -420,6 +449,7 @@ export class PolishPlayer {
   updateEditState(patch) {
     const prevNoise = this.state.noiseRemoval;
     const prevPreset = this.state.preset;
+    const prevOffset = this.state.micOffsetMs;
     Object.assign(this.state, patch);
 
     if (this.micGain && this.accompaniment.ctx) {
@@ -433,7 +463,7 @@ export class PolishPlayer {
       );
     }
 
-    if (this.isPlaying && (prevNoise !== this.state.noiseRemoval || prevPreset !== this.state.preset)) {
+    if (this.isPlaying && (prevNoise !== this.state.noiseRemoval || prevPreset !== this.state.preset || prevOffset !== this.state.micOffsetMs)) {
       const resumeAt = this.getCurrentPlayhead();
       this.play(resumeAt);
     }
@@ -455,9 +485,16 @@ export class PolishPlayer {
       : (this.playheadSec >= startSec && this.playheadSec < endSec - 0.05 ? this.playheadSec : startSec);
     const playDur = Math.max(0.05, endSec - startAt);
 
-    const samples = this.getActiveMicSamples();
-    const buffer = ctx.createBuffer(1, samples.length, this.take.sampleRate);
-    buffer.copyToChannel(samples, 0);
+    const activeSamples = this.getActiveMicSamples();
+    const alignedSlice = buildAlignedMicSlice(
+      activeSamples,
+      startAt,
+      endSec,
+      this.state.micOffsetMs,
+      this.take.sampleRate
+    );
+    const buffer = ctx.createBuffer(1, alignedSlice.length, this.take.sampleRate);
+    buffer.copyToChannel(alignedSlice, 0);
 
     this.micSource = ctx.createBufferSource();
     this.micSource.buffer = buffer;
@@ -469,7 +506,8 @@ export class PolishPlayer {
     this.micSource.connect(this.micGain);
     this.micGain.connect(this.polishChain.input);
 
-    // Sync accompaniment master balance & metadata
+    // Sync accompaniment master balance & metadata (Edit playback always outputs metronome audio cleanly)
+    this.accompaniment.setMetronomeSpeakerSafe(false);
     this.accompaniment.updateParams(this.take.accompanimentMeta);
     this.accompaniment.bus.masterGain.gain.setValueAtTime(this.state.accVolume / 100, ctx.currentTime);
 
@@ -479,7 +517,7 @@ export class PolishPlayer {
     this.playheadSec = startAt;
     this.isPlaying = true;
 
-    this.micSource.start(when, startAt, playDur);
+    this.micSource.start(when, 0, playDur);
     await this.accompaniment.start(startAt);
 
     const tick = () => {

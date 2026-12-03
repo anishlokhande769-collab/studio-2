@@ -19,9 +19,9 @@
           <h1 class="brand-title">Studio 2.0</h1>
         </div>
 
-        <button id="audio-route-pill" type="button" class="status-pill" title="Toggle mic source (Phone Studio Mic vs Headset Mic)">
-          <svg id="output-status-icon" data-icon="headphones" class="studio-icon icon-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
-          <span id="output-status-label">HD Headphones • Phone Mic</span>
+        <button id="audio-route-pill" type="button" class="status-pill" title="Phone Speaker unless a headset is connected">
+          <svg id="output-status-icon" data-icon="speaker" class="studio-icon icon-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"/><circle cx="12" cy="14" r="4"/><line x1="12" y1="6" x2="12.01" y2="6"/></svg>
+          <span id="output-status-label">Phone Speaker</span>
         </button>
       </div>
 
@@ -41,7 +41,8 @@
     <!-- TAB 1: STUDIO / RECORD -->
     <main id="panel-record" role="tabpanel" aria-labelledby="tab-record" class="studio-panel">
       <div class="stage-grid">
-        <!-- Left Column: Tanpura + Tabla Accompaniment -->
+        <!-- Left Column: Tanpura + Tabla Accompaniment + Dedicated Metronome -->
+        <div class="stage-col">
         <section aria-label="Accompaniment" class="card">
           <!-- Tanpura Section -->
           <div class="section-block">
@@ -151,6 +152,61 @@
           </div>
         </section>
 
+        <!-- Dedicated Metronome Card (with Speaker-Safe Zero-Bleed Mode) -->
+        <section id="metronome-card" aria-label="Metronome" class="card">
+          <div class="row-between">
+            <div class="row-inline">
+              <svg class="studio-icon icon-18" style="color: var(--primary);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 20 12 3 18 20 6 20"/><line x1="12" y1="14" x2="17" y2="7"/></svg>
+              <h2 class="section-title">Metronome</h2>
+              <span id="metro-summary" class="mono-accent tabular-nums">100 BPM • 4/4</span>
+            </div>
+            <button id="metro-toggle" type="button" role="switch" aria-checked="false" aria-label="Metronome power" class="toggle-switch">
+              <span class="toggle-thumb"></span>
+            </button>
+          </div>
+
+          <div id="metro-speaker-badge" class="speaker-safe-badge" hidden>
+            <svg class="studio-icon icon-16" style="color: var(--primary);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span>Speaker Safe: Visual + Haptic (0 Bleed)</span>
+          </div>
+
+          <div id="metro-controls" class="section-block is-dimmed">
+            <div id="metro-beat-dots" class="metro-dots" aria-label="Metronome visual beats"></div>
+
+            <div class="split-12">
+              <div class="col-5 section-block" style="gap: 4px;">
+                <div class="row-between">
+                  <span class="label-sm">BPM</span>
+                  <span id="metro-bpm-readout" class="mono-readout tabular-nums">100</span>
+                </div>
+                <input id="metro-bpm-slider" type="range" min="40" max="240" value="100" aria-label="Metronome BPM" class="studio-slider">
+              </div>
+
+              <div class="col-3 section-block" style="gap: 4px; grid-column: span 3;">
+                <span class="label-sm">Beats</span>
+                <div class="stepper" style="justify-content: space-between;">
+                  <button id="metro-beats-minus" type="button" aria-label="Decrease beats per bar" class="stepper-btn">
+                    <svg class="studio-icon icon-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  </button>
+                  <span id="metro-beats-readout" class="mono-readout tabular-nums">4</span>
+                  <button id="metro-beats-plus" type="button" aria-label="Increase beats per bar" class="stepper-btn">
+                    <svg class="studio-icon icon-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="col-4 section-block" style="gap: 4px; grid-column: span 4;">
+                <div class="row-between">
+                  <span class="label-sm">Vol</span>
+                  <span id="metro-vol-readout" class="mono-muted tabular-nums">85%</span>
+                </div>
+                <input id="metro-vol-slider" type="range" min="0" max="200" value="85" aria-label="Metronome volume" class="studio-slider">
+              </div>
+            </div>
+          </div>
+        </section>
+        </div>
+
         <!-- Right Column: Live Recording Stage & Transport -->
         <div class="stage-col">
           <section aria-label="Live recording stage" class="card-low record-stage" style="flex: 1;">
@@ -177,7 +233,7 @@
                 <input id="mic-input-gain" type="range" min="100" max="350" value="220" aria-label="Mic input gain" class="studio-slider">
                 <span id="mic-input-gain-readout" class="mono-accent tabular-nums">220%</span>
               </div>
-              <span id="bleed-status-note" class="body-sm">Raw 48 kHz capture • OS voice filters off</span>
+              <span id="bleed-status-note" class="body-sm">48 kHz Built-in Mic</span>
             </div>
           </section>
 
@@ -332,6 +388,21 @@
                 </div>
               </div>
             </div>
+
+            <hr class="studio-divider">
+            <div class="split-12">
+              <div class="col-5 row-between">
+                <span class="label-sm">Metronome</span>
+                <button id="edit-metro-toggle" type="button" role="switch" aria-checked="false" aria-label="Post-take Metronome power" class="toggle-switch" style="transform: scale(0.82); transform-origin: right center;">
+                  <span class="toggle-thumb"></span>
+                </button>
+              </div>
+              <div class="col-7 row-inline">
+                <span class="label-sm">Vol</span>
+                <input id="edit-metro-vol" type="range" min="0" max="200" value="85" aria-label="Post-take Metronome volume" class="studio-slider">
+                <span id="edit-metro-vol-readout" class="mono-muted tabular-nums">85%</span>
+              </div>
+            </div>
           </section>
         </div>
 
@@ -381,6 +452,17 @@
               </div>
               <input id="acc-stem-slider" type="range" min="0" max="200" value="85" class="studio-slider">
             </label>
+
+            <div class="section-block" style="gap: 6px;">
+              <div class="row-between">
+                <div class="row-inline">
+                  <span class="label-md">Mic Sync Offset</span>
+                  <button id="bt-offset-chip" type="button" class="chip-action" hidden>Apply -140 ms (BT)</button>
+                </div>
+                <span id="mic-offset-readout" class="mono-accent tabular-nums">0 ms</span>
+              </div>
+              <input id="mic-offset-slider" type="range" min="-300" max="300" step="5" value="0" aria-label="Mic Sync Offset milliseconds" class="studio-slider">
+            </div>
           </section>
 
           <footer class="split-12" style="padding-top: 4px; margin-top: auto;">

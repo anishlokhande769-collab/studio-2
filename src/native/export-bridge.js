@@ -1,6 +1,6 @@
 // Offline Master Mixdown (24-bit WAV / MP3) & Native Capacitor Android / Web Export Bridge
 
-import { buildMicPolishChain, processNoiseRemoval } from '../audio/polish-dsp.js';
+import { buildAlignedMicSlice, buildMicPolishChain, processNoiseRemoval } from '../audio/polish-dsp.js';
 
 /** Render trimmed, polished mic stem + synchronized Tanpura & Tabla stem offline at 48 kHz stereo. */
 export async function renderMasterMixdown(take, editState, accompanimentEngine, onProgress) {
@@ -19,15 +19,19 @@ export async function renderMasterMixdown(take, editState, accompanimentEngine, 
   masterBus.gain.value = 0.95;
   masterBus.connect(offlineCtx.destination);
 
-  // 1. Mic stem (noise-removed if enabled + trimmed + acoustic preset DSP)
+  // 1. Mic stem (noise-removed if enabled + trimmed + latency-aligned + acoustic preset DSP)
   const rawSamples = take.micSamples;
   const processedSamples = editState.noiseRemoval
     ? processNoiseRemoval(rawSamples, take.sampleRate)
     : rawSamples;
 
-  const startSample = Math.floor(trimStartSec * take.sampleRate);
-  const endSample = Math.min(processedSamples.length, Math.ceil(trimEndSec * take.sampleRate));
-  const trimmedSlice = processedSamples.slice(startSample, Math.max(startSample + 1, endSample));
+  const trimmedSlice = buildAlignedMicSlice(
+    processedSamples,
+    trimStartSec,
+    trimEndSec,
+    editState.micOffsetMs || 0,
+    take.sampleRate
+  );
 
   const micBuf = offlineCtx.createBuffer(1, trimmedSlice.length, take.sampleRate);
   micBuf.copyToChannel(trimmedSlice, 0);

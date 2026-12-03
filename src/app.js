@@ -124,16 +124,18 @@ function setPillGroupActive(selector, matchAttr, value) {
   const outputLabel = $('output-status-label');
   const bleedNote = $('bleed-status-note');
 
-  function renderAudioRoute({ outputMode, micSourcePreference }) {
+  function renderAudioRoute({ outputRoute, outputMode, micSourcePreference }) {
     const isHp = outputMode === 'headphones';
     const isPhoneMic = micSourcePreference === 'phone';
     setSvgIcon(outputIcon, isHp ? 'headphones' : 'speaker');
-    outputLabel.textContent = isHp
-      ? (isPhoneMic ? 'HD Headphones • Phone Mic' : 'Headphones • Headset Mic')
-      : (isPhoneMic ? 'Speaker • Phone Mic' : 'Speaker • Headset Mic');
+    outputLabel.textContent = outputRoute || 'Phone Speaker';
+    routePillBtn.title = isPhoneMic
+      ? 'Tap to use the headset mic (only when a headset is connected)'
+      : 'Tap to use the phone mic';
     bleedNote.textContent = isPhoneMic
-      ? '48 kHz Built-in Phone Mic • HD A2DP playback'
-      : '48 kHz Headset Mic • OS voice filters off';
+      ? '48 kHz Built-in Mic'
+      : '48 kHz Headset Mic';
+    syncSpeakerSafeMetronome();
   }
 
   capture.onRouteChange = renderAudioRoute;
@@ -144,11 +146,15 @@ function setPillGroupActive(selector, matchAttr, value) {
       showToast('Finish or discard current take before switching microphone.');
       return;
     }
+    if (capture.outputRoute === 'Phone Speaker') {
+      showToast('Connect wired or Bluetooth headphones to use Headset Mic.');
+      return;
+    }
     const nextPref = capture.toggleMicPreference();
     showToast(
       nextPref === 'phone'
-        ? 'Mic: Phone Studio Mic (Recommended)'
-        : 'Mic: External Headset Mic'
+        ? 'Mic: Phone Mic (48 kHz Built-in)'
+        : 'Mic: Headset Mic (48 kHz)'
     );
   });
 
@@ -217,6 +223,19 @@ function setPillGroupActive(selector, matchAttr, value) {
     $('edit-tabla-vol').value = p.tablaVol;
     $('edit-tabla-vol-readout').textContent = `${p.tablaVol}%`;
 
+    // Metronome UI (Record + Edit)
+    $('metro-summary').textContent = `${p.metroBpm} BPM • ${p.metroBeatsPerBar}/4`;
+    setToggleState($('metro-toggle'), p.metroOn, $('metro-controls'));
+    $('metro-bpm-slider').value = p.metroBpm;
+    $('metro-bpm-readout').textContent = String(p.metroBpm);
+    $('metro-beats-readout').textContent = String(p.metroBeatsPerBar);
+    $('metro-vol-slider').value = p.metroVol;
+    $('metro-vol-readout').textContent = `${p.metroVol}%`;
+    setToggleState($('edit-metro-toggle'), p.metroOn);
+    $('edit-metro-vol').value = p.metroVol;
+    $('edit-metro-vol-readout').textContent = `${p.metroVol}%`;
+    renderMetroBeatDots(p.metroBeatsPerBar);
+
     if (currentTake) {
       currentTake.accompanimentMeta = { ...p };
       currentTake.title = `Take ${String(takeCounter).padStart(2, '0')} • ${p.sa} ${p.taal}`;
@@ -224,14 +243,44 @@ function setPillGroupActive(selector, matchAttr, value) {
     }
   }
 
+  function syncSpeakerSafeMetronome() {
+    const safe = capture.state === 'recording' && capture.outputRoute === 'Phone Speaker';
+    accompaniment.setMetronomeSpeakerSafe(safe);
+    const badge = $('metro-speaker-badge');
+    if (badge) badge.hidden = !safe;
+  }
+
+  const metroDotsWrap = $('metro-beat-dots');
+  let metroDotEls = [];
+  function renderMetroBeatDots(count) {
+    if (metroDotEls.length === count) return;
+    metroDotsWrap.innerHTML = '';
+    metroDotEls = [];
+    for (let i = 0; i < count; i += 1) {
+      const dot = document.createElement('span');
+      dot.className = 'metro-dot' + (i === 0 ? ' is-beat-one' : '');
+      metroDotsWrap.appendChild(dot);
+      metroDotEls.push(dot);
+    }
+  }
+
+  accompaniment.setOnMetroBeat((beatNum) => {
+    metroDotEls.forEach((d, idx) => d.classList.toggle('is-active', idx === beatNum - 1));
+    window.setTimeout(() => {
+      metroDotEls.forEach((d) => d.classList.remove('is-active'));
+    }, 120);
+  });
+
   function applyAccompanimentChange(patch, auditionOnRecord = false) {
-    const structural = 'sa' in patch || 'taal' in patch || 'bpm' in patch || 'tanpuraOn' in patch || 'tablaOn' in patch;
+    const structural = 'sa' in patch || 'taal' in patch || 'bpm' in patch ||
+      'tanpuraOn' in patch || 'tablaOn' in patch ||
+      'metroOn' in patch || 'metroBpm' in patch || 'metroBeatsPerBar' in patch;
     accompaniment.updateParams(patch);
     syncAccompanimentUI();
     const p = accompaniment.getParams();
 
     if (activeTab === 'record') {
-      if (!p.tanpuraOn && !p.tablaOn) {
+      if (!p.tanpuraOn && !p.tablaOn && !p.metroOn) {
         accompaniment.stop();
       } else if ((auditionOnRecord && !accompaniment.isRunning) || (accompaniment.isRunning && structural)) {
         accompaniment.start(0).catch(() => {});
@@ -303,7 +352,33 @@ function setPillGroupActive(selector, matchAttr, value) {
     syncAccompanimentUI();
   });
 
+  // --- Record Tab Metronome Controls ---
+  $('metro-toggle').addEventListener('click', () => {
+    const next = !accompaniment.params.metroOn;
+    applyAccompanimentChange({ metroOn: next }, next);
+  });
+  $('metro-bpm-slider').addEventListener('input', (e) => {
+    applyAccompanimentChange({ metroBpm: Number(e.target.value) });
+  });
+  $('metro-beats-minus').addEventListener('click', () => {
+    applyAccompanimentChange({ metroBeatsPerBar: Math.max(2, accompaniment.params.metroBeatsPerBar - 1) });
+  });
+  $('metro-beats-plus').addEventListener('click', () => {
+    applyAccompanimentChange({ metroBeatsPerBar: Math.min(8, accompaniment.params.metroBeatsPerBar + 1) });
+  });
+  $('metro-vol-slider').addEventListener('input', (e) => {
+    accompaniment.setMetronomeVolume(e.target.value);
+    syncAccompanimentUI();
+  });
+
   // --- Post-Take Edit Accompaniment Controls ---
+  $('edit-metro-toggle').addEventListener('click', () => {
+    applyAccompanimentChange({ metroOn: !accompaniment.params.metroOn });
+  });
+  $('edit-metro-vol').addEventListener('input', (e) => {
+    accompaniment.setMetronomeVolume(e.target.value);
+    syncAccompanimentUI();
+  });
   $('edit-tanpura-toggle').addEventListener('click', () => {
     applyAccompanimentChange({ tanpuraOn: !accompaniment.params.tanpuraOn });
   });
@@ -385,6 +460,7 @@ function setPillGroupActive(selector, matchAttr, value) {
       : isPaused
         ? `Paused • ${srKhz} kHz`
         : `Ready • ${srKhz} kHz`;
+    syncSpeakerSafeMetronome();
   }
 
   recordBtn.addEventListener('click', async () => {
@@ -424,6 +500,8 @@ function setPillGroupActive(selector, matchAttr, value) {
     $('take-title').textContent = take.title;
     $('trim-start').value = 0;
     $('trim-end').value = 100;
+    setMicSyncOffset(0);
+    $('bt-offset-chip').hidden = take.outputRoute !== 'Bluetooth';
     updateTrimUI();
 
     const peaks = computeWaveformPeaks(take.micSamples, editBars.length);
@@ -564,6 +642,22 @@ function setPillGroupActive(selector, matchAttr, value) {
     const val = Number(e.target.value);
     $('acc-stem-readout').textContent = `${val}%`;
     player.updateEditState({ accVolume: val });
+  });
+
+  function setMicSyncOffset(ms) {
+    const clamped = Math.max(-300, Math.min(300, Number(ms) || 0));
+    $('mic-offset-slider').value = clamped;
+    $('mic-offset-readout').textContent = `${clamped > 0 ? '+' : ''}${clamped} ms`;
+    player.updateEditState({ micOffsetMs: clamped });
+  }
+
+  $('mic-offset-slider').addEventListener('input', (e) => {
+    setMicSyncOffset(e.target.value);
+  });
+
+  $('bt-offset-chip').addEventListener('click', () => {
+    setMicSyncOffset(-140);
+    showToast('Applied -140 ms Bluetooth sync offset');
   });
 
   $('new-take-btn').addEventListener('click', () => switchTab('record'));

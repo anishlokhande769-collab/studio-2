@@ -859,6 +859,83 @@ input[type="range"].studio-slider::-moz-range-thumb {
   transform: scale(1.2);
 }
 
+/* Metronome Card & Speaker-Safe Visual/Haptic Dots */
+.metro-dots {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface-container-low);
+  border: 1px solid var(--outline-variant);
+}
+
+.metro-dot {
+  flex: 1;
+  max-width: 28px;
+  height: 10px;
+  border-radius: var(--radius-full);
+  background: var(--surface-container-highest);
+  border: 1px solid var(--outline-variant);
+  transition: transform 80ms ease-out, background-color 80ms ease-out, box-shadow 80ms ease-out;
+}
+
+.metro-dot.is-beat-one {
+  height: 13px;
+  border-color: rgba(229, 169, 60, 0.45);
+}
+
+.metro-dot.is-active {
+  background: var(--secondary);
+  transform: scale(1.12);
+}
+
+.metro-dot.is-beat-one.is-active {
+  background: var(--primary);
+  box-shadow: 0 0 12px rgba(229, 169, 60, 0.65);
+  transform: scale(1.2);
+}
+
+.speaker-safe-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--radius-full);
+  background: rgba(229, 169, 60, 0.14);
+  border: 1px solid rgba(229, 169, 60, 0.45);
+  color: var(--on-primary-container);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.speaker-safe-badge[hidden] {
+  display: none !important;
+}
+
+.chip-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: var(--radius-full);
+  background: rgba(229, 169, 60, 0.16);
+  border: 1px solid var(--primary);
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 600;
+  transition: background-color var(--ease-state);
+}
+
+.chip-action:hover {
+  background: rgba(229, 169, 60, 0.28);
+}
+
+.chip-action[hidden] {
+  display: none !important;
+}
+
 /* Export & Share Sheet */
 .sheet-backdrop {
   position: fixed;

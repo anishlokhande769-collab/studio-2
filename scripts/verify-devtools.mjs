@@ -120,18 +120,17 @@ try {
     summary.bg = getComputedStyle(document.body).backgroundColor;
     summary.mobileOverflow = document.documentElement.scrollWidth > window.innerWidth;
 
-    // Test Audio Route pill default + toggle between Phone Studio Mic and Headset Mic
+    // Test Smart 3-state Audio Route pill & built-in mic caption
     const routePill = document.getElementById('audio-route-pill');
     const routeLabel = document.getElementById('output-status-label');
-    const initialRoute = routeLabel.textContent.trim();
+    summary.routeLabel = routeLabel.textContent.trim();
+    summary.bleedCaption = document.getElementById('bleed-status-note').textContent.trim();
     routePill.click();
-    const toggledRoute = routeLabel.textContent.trim();
-    routePill.click();
-    const restoredRoute = routeLabel.textContent.trim();
-    summary.routeToggle = initialRoute + ' -> ' + toggledRoute + ' -> ' + restoredRoute;
+    summary.routeTapToast = document.getElementById('studio-toast').textContent.trim();
 
     // Check inline SVGs render with non-zero bounding boxes on visible elements
-    const visibleSvgs = Array.from(document.querySelectorAll('#panel-record svg.studio-icon, header svg.studio-icon'));
+    const visibleSvgs = Array.from(document.querySelectorAll('#panel-record svg.studio-icon, header svg.studio-icon'))
+      .filter((s) => !s.closest('[hidden]'));
     summary.visibleSvgCount = visibleSvgs.length;
     summary.allVisibleSvgsSized = visibleSvgs.every((s) => {
       const r = s.getBoundingClientRect();
@@ -153,6 +152,17 @@ try {
     laya.value = '112';
     laya.dispatchEvent(new Event('input', { bubbles: true }));
     summary.tablaSummary = document.getElementById('tabla-summary').textContent.trim();
+
+    // Test Metronome controls & beat dots (Record tab)
+    document.getElementById('metro-beats-plus').click();
+    const metroBpm = document.getElementById('metro-bpm-slider');
+    metroBpm.value = '128';
+    metroBpm.dispatchEvent(new Event('input', { bubbles: true }));
+    const metroVol = document.getElementById('metro-vol-slider');
+    metroVol.value = '145';
+    metroVol.dispatchEvent(new Event('input', { bubbles: true }));
+    summary.metroSummary = document.getElementById('metro-summary').textContent.trim();
+    summary.metroDotCount = document.getElementById('metro-beat-dots').children.length;
 
     // Toggle Tanpura & Tabla power off then back on
     document.getElementById('tanpura-toggle').click();
@@ -220,6 +230,17 @@ try {
     editTablaVol.dispatchEvent(new Event('input', { bubbles: true }));
     summary.syncedRecordTablaVol = document.getElementById('tabla-vol').value;
 
+    const editMetroVol = document.getElementById('edit-metro-vol');
+    editMetroVol.value = '135';
+    editMetroVol.dispatchEvent(new Event('input', { bubbles: true }));
+    summary.syncedRecordMetroVol = document.getElementById('metro-vol-slider').value;
+
+    // Test Mic Sync Offset slider (-300..300 ms, step 5)
+    const offsetSlider = document.getElementById('mic-offset-slider');
+    offsetSlider.value = '-140';
+    offsetSlider.dispatchEvent(new Event('input', { bubbles: true }));
+    summary.micOffsetReadout = document.getElementById('mic-offset-readout').textContent.trim();
+
     // Test Export & Share Sheet UI (click without take shows toast cleanly without errors)
     document.getElementById('export-btn').click();
     summary.toastText = document.getElementById('studio-toast').textContent.trim();
@@ -232,7 +253,15 @@ try {
     const { AccompanimentEngine } = await import('/src/audio/accompaniment-engine.js');
     const { normalizeTakeSamples } = await import('/src/audio/capture-engine.js');
     const { renderMasterMixdown, encodeWav24, encodeMp3 } = await import('/src/native/export-bridge.js');
-    const acc = new AccompanimentEngine({ sa: 'C#', taal: 'Teentaal', bpm: 96 });
+    const acc = new AccompanimentEngine({
+      sa: 'C#',
+      taal: 'Teentaal',
+      bpm: 96,
+      metroOn: true,
+      metroBpm: 120,
+      metroBeatsPerBar: 4,
+      metroVol: 110,
+    });
     await acc.loadSamples();
     acc.setTanpuraVolume(150);
     acc.setTablaVolume(175);
@@ -252,6 +281,7 @@ try {
       sampleRate: sr,
       micSamples: samples,
       durationSec: 1.0,
+      outputRoute: 'Bluetooth',
       accompanimentMeta: acc.getParams(),
     };
     const buf = await renderMasterMixdown(take, {
@@ -261,6 +291,7 @@ try {
       trimEndPct: 100,
       micVolume: 220,
       accVolume: 140,
+      micOffsetMs: -140,
     }, acc);
     const wav = encodeWav24(buf);
     const mp3 = encodeMp3(buf);
@@ -291,7 +322,10 @@ try {
   assert.equal(report.bg, 'rgb(13, 17, 23)');
   assert.ok(report.visibleSvgCount >= 10, 'Expected inline SVGs rendered');
   assert.equal(report.allVisibleSvgsSized, true, 'All visible SVGs must have non-zero dimensions');
-  assert.ok(report.routeToggle.includes('Phone Mic') && report.routeToggle.includes('Headset Mic'));
+  assert.ok(['Phone Speaker', 'Wired Headset', 'Bluetooth'].includes(report.routeLabel));
+  assert.equal(report.bleedCaption, '48 kHz Built-in Mic');
+  assert.equal(report.metroSummary, '128 BPM • 5/4');
+  assert.equal(report.metroDotCount, 5);
   assert.equal(report.mobileOverflow, false, 'Mobile viewport has horizontal overflow');
   assert.equal(desktopOverflow, false, 'Desktop viewport has horizontal overflow');
   assert.equal(report.tanpuraSummary, 'D# +5ct • Ma');
@@ -308,6 +342,8 @@ try {
   assert.equal(report.syncedRecordSummary, 'G +5ct • Ma');
   assert.equal(report.syncedRecordTanpuraVol, '165');
   assert.equal(report.syncedRecordTablaVol, '180');
+  assert.equal(report.syncedRecordMetroVol, '135');
+  assert.equal(report.micOffsetReadout, '-140 ms');
   assert.equal(report.toastText, 'Record a take before exporting.');
   assert.equal(audioExportOk.loadedSamples, 28);
   assert.equal(audioExportOk.hasGainNodes, true);
