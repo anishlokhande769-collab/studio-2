@@ -2,7 +2,9 @@
 
 import { buildAlignedMicSlice, buildMicPolishChain, processNoiseRemoval } from '../audio/polish-dsp.js';
 import { LutRenderer } from '../video/lut-engine.js';
-import { pickSupportedVideoMime } from '../video/video-recorder.js';
+import { pickSupportedVideoMime, VIDEO_BITS_PER_SECOND } from '../video/video-recorder.js';
+
+export const EXPORT_CHUNK_BYTES = 524288; // 512 KB streaming write/append slice
 
 /** Render trimmed, polished mic stem + synchronized Tanpura & Tabla stem offline at 48 kHz stereo. */
 export async function renderMasterMixdown(take, editState, accompanimentEngine, onProgress) {
@@ -22,21 +24,22 @@ export async function renderMasterMixdown(take, editState, accompanimentEngine, 
   masterBus.connect(offlineCtx.destination);
 
   // 1. Mic stem (noise-removed if enabled + trimmed + latency-aligned + acoustic preset DSP)
-  const rawSamples = take.micSamples;
-  const processedSamples = editState.noiseRemoval
-    ? processNoiseRemoval(rawSamples, take.sampleRate)
-    : rawSamples;
+  let processedSamples = editState.noiseRemoval
+    ? processNoiseRemoval(take.micSamples, take.sampleRate)
+    : take.micSamples;
 
-  const trimmedSlice = buildAlignedMicSlice(
+  let trimmedSlice = buildAlignedMicSlice(
     processedSamples,
     trimStartSec,
     trimEndSec,
     editState.micOffsetMs || 0,
     take.sampleRate
   );
+  processedSamples = null;
 
-  const micBuf = offlineCtx.createBuffer(1, trimmedSlice.length, take.sampleRate);
+  let micBuf = offlineCtx.createBuffer(1, trimmedSlice.length, take.sampleRate);
   micBuf.copyToChannel(trimmedSlice, 0);
+  trimmedSlice = null;
 
   const micSource = offlineCtx.createBufferSource();
   micSource.buffer = micBuf;
@@ -62,6 +65,8 @@ export async function renderMasterMixdown(take, editState, accompanimentEngine, 
 
   onProgress?.(40, 'Mixing 48 kHz master...');
   const renderedBuffer = await offlineCtx.startRendering();
+  micSource.buffer = null;
+  micBuf = null;
 
   // Gentle anti-clip normalization only if peaks exceed -0.2 dBFS
   preventDigitalClipping(renderedBuffer);
@@ -173,17 +178,47 @@ export function encodeMp3(audioBuffer, onProgress) {
   const endBuf = encoder.flush();
   if (endBuf.length > 0) mp3Chunks.push(endBuf);
 
-  return new Blob(mp3Chunks, { type: 'audio/mpeg' });
+  const mp3Blob = new Blob(mp3Chunks, { type: 'audio/mpeg' });
+  mp3Chunks.length = 0;
+  return mp3Blob;
 }
 
-async function blobToBase64(blob) {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
+function bytesToBase64(bytes) {
   const chunkSize = 0x8000;
   let binary = '';
   for (let i = 0; i < bytes.length; i += chunkSize) {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
   }
   return btoa(binary);
+}
+
+/** Stream a Blob to Capacitor Filesystem in 512 KB chunks so heap memory stays under ~2 MB. */
+export async function writeBlobChunked({ Filesystem, blob, path, directory, onProgress }) {
+  let uri = null;
+  const totalBytes = blob.size;
+  for (let offset = 0; offset < totalBytes; offset += EXPORT_CHUNK_BYTES) {
+    const end = Math.min(totalBytes, offset + EXPORT_CHUNK_BYTES);
+    const sliceBuf = await blob.slice(offset, end).arrayBuffer();
+    const chunkB64 = bytesToBase64(new Uint8Array(sliceBuf));
+    if (offset === 0) {
+      const writeRes = await Filesystem.writeFile({
+        path,
+        data: chunkB64,
+        directory,
+        recursive: true,
+      });
+      uri = writeRes?.uri || null;
+    } else {
+      await Filesystem.appendFile({
+        path,
+        data: chunkB64,
+        directory,
+      });
+    }
+    const pct = Math.min(99, 98 + Math.floor((end / Math.max(1, totalBytes)) * 1.9));
+    onProgress?.(pct, 'Saving to device...');
+  }
+  return { uri };
 }
 
 /** Render LUT-graded Video + Mastered Stereo Audio Blob (MP4/WebM) across trimmed range. */
@@ -199,84 +234,105 @@ async function renderMasterVideo({ take, editState, audioBuffer, onProgress }) {
   const videoUrl = URL.createObjectURL(take.videoBlob);
   videoEl.src = videoUrl;
 
-  await new Promise((resolve, reject) => {
-    videoEl.onloadedmetadata = resolve;
-    videoEl.onerror = () => reject(new Error('Failed to load recorded video stem.'));
-  });
-
-  const rawW = videoEl.videoWidth || 1920;
-  const rawH = videoEl.videoHeight || 1080;
-  const scale = Math.min(1, 1920 / Math.max(rawW, rawH), 1080 / Math.min(rawW, rawH));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(2, Math.round(rawW * scale));
-  canvas.height = Math.max(2, Math.round(rawH * scale));
-
-  const lutRenderer = new LutRenderer(canvas);
-  await lutRenderer.setLut(editState.lutId || take.lutId || 'Golden_Baithak');
-  lutRenderer.setIntensity(editState.lutIntensity ?? take.lutIntensity ?? 85);
-  lutRenderer.setMirror(false);
-
-  const AudioCtx = window.AudioContext || window.webkitAudioContext;
-  const ctx = new AudioCtx({ sampleRate: 48000 });
-  if (ctx.state === 'suspended') await ctx.resume();
-
-  const srcNode = ctx.createBufferSource();
-  srcNode.buffer = audioBuffer;
-  const mediaDest = ctx.createMediaStreamDestination();
-  srcNode.connect(mediaDest);
-
-  const canvasStream = canvas.captureStream(30);
-  const combined = new MediaStream([
-    ...canvasStream.getVideoTracks(),
-    ...mediaDest.stream.getAudioTracks(),
-  ]);
-
-  const mime = pickSupportedVideoMime();
+  let ctx = null;
+  let canvas = null;
+  let lutRenderer = null;
+  let canvasStream = null;
+  let mediaDest = null;
+  let srcNode = null;
   const chunks = [];
-  let recorder;
+
   try {
-    recorder = new MediaRecorder(combined, { mimeType: mime, videoBitsPerSecond: 20_000_000 });
-  } catch {
-    recorder = new MediaRecorder(combined, { mimeType: mime });
+    await new Promise((resolve, reject) => {
+      videoEl.onloadedmetadata = resolve;
+      videoEl.onerror = () => reject(new Error('Failed to load recorded video stem.'));
+    });
+
+    const rawW = videoEl.videoWidth || 1920;
+    const rawH = videoEl.videoHeight || 1080;
+    const scale = Math.min(1, 1920 / Math.max(rawW, rawH), 1080 / Math.min(rawW, rawH));
+    canvas = document.createElement('canvas');
+    canvas.width = Math.max(2, Math.round(rawW * scale));
+    canvas.height = Math.max(2, Math.round(rawH * scale));
+
+    lutRenderer = new LutRenderer(canvas);
+    await lutRenderer.setLut(editState.lutId || take.lutId || 'Golden_Baithak');
+    lutRenderer.setIntensity(editState.lutIntensity ?? take.lutIntensity ?? 85);
+    lutRenderer.setMirror(false);
+
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    ctx = new AudioCtx({ sampleRate: 48000 });
+    if (ctx.state === 'suspended') await ctx.resume();
+
+    srcNode = ctx.createBufferSource();
+    srcNode.buffer = audioBuffer;
+    mediaDest = ctx.createMediaStreamDestination();
+    srcNode.connect(mediaDest);
+
+    canvasStream = canvas.captureStream(30);
+    const combined = new MediaStream([
+      ...canvasStream.getVideoTracks(),
+      ...mediaDest.stream.getAudioTracks(),
+    ]);
+
+    const mime = pickSupportedVideoMime();
+    let recorder;
+    try {
+      recorder = new MediaRecorder(combined, { mimeType: mime, videoBitsPerSecond: VIDEO_BITS_PER_SECOND });
+    } catch {
+      recorder = new MediaRecorder(combined, { mimeType: mime });
+    }
+    recorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+    };
+
+    videoEl.currentTime = trimStartSec;
+    await new Promise((resolve) => { videoEl.onseeked = resolve; });
+
+    onProgress?.(78, 'Grading & muxing video...');
+    recorder.start(250);
+    lutRenderer.startLoop(videoEl);
+    srcNode.start(0);
+    await videoEl.play();
+
+    await new Promise((resolve) => {
+      const startTs = performance.now();
+      const timer = window.setInterval(() => {
+        const elapsed = (performance.now() - startTs) / 1000;
+        const pct = Math.min(97, 78 + Math.round((elapsed / outDuration) * 19));
+        onProgress?.(pct, 'Grading & muxing video...');
+        if (elapsed >= outDuration || videoEl.currentTime >= trimEndSec) {
+          clearInterval(timer);
+          resolve();
+        }
+      }, 100);
+    });
+
+    lutRenderer.stopLoop();
+    videoEl.pause();
+    try { srcNode.stop(); } catch {}
+
+    const blob = await new Promise((resolve) => {
+      recorder.onstop = () => resolve(new Blob(chunks, { type: mime }));
+      recorder.stop();
+    });
+    return { blob, ext: mime.includes('mp4') ? 'mp4' : 'webm' };
+  } finally {
+    chunks.length = 0;
+    lutRenderer?.stopLoop();
+    videoEl.pause();
+    videoEl.removeAttribute('src');
+    videoEl.load();
+    URL.revokeObjectURL(videoUrl);
+    canvasStream?.getTracks().forEach((t) => t.stop());
+    mediaDest?.stream?.getTracks().forEach((t) => t.stop());
+    if (srcNode) srcNode.buffer = null;
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+    if (ctx) await ctx.close().catch(() => {});
   }
-  recorder.ondataavailable = (ev) => {
-    if (ev.data && ev.data.size > 0) chunks.push(ev.data);
-  };
-
-  videoEl.currentTime = trimStartSec;
-  await new Promise((resolve) => { videoEl.onseeked = resolve; });
-
-  onProgress?.(78, 'Grading & muxing video...');
-  recorder.start(250);
-  lutRenderer.startLoop(videoEl);
-  srcNode.start(0);
-  await videoEl.play();
-
-  await new Promise((resolve) => {
-    const startTs = performance.now();
-    const timer = window.setInterval(() => {
-      const elapsed = (performance.now() - startTs) / 1000;
-      const pct = Math.min(97, 78 + Math.round((elapsed / outDuration) * 19));
-      onProgress?.(pct, 'Grading & muxing video...');
-      if (elapsed >= outDuration || videoEl.currentTime >= trimEndSec) {
-        clearInterval(timer);
-        resolve();
-      }
-    }, 100);
-  });
-
-  lutRenderer.stopLoop();
-  videoEl.pause();
-  try { srcNode.stop(); } catch {}
-
-  const blob = await new Promise((resolve) => {
-    recorder.onstop = () => resolve(new Blob(chunks, { type: mime }));
-    recorder.stop();
-  });
-
-  URL.revokeObjectURL(videoUrl);
-  await ctx.close().catch(() => {});
-  return { blob, ext: mime.includes('mp4') ? 'mp4' : 'webm' };
 }
 
 /** Save or share exported master via Capacitor Android (@capacitor/filesystem + @capacitor/share) or Web. */
@@ -288,24 +344,27 @@ export async function exportTakeMaster({
   action = 'download',
   onProgress,
 }) {
-  const buffer = await renderMasterMixdown(take, editState, accompanimentEngine, onProgress);
+  let buffer = await renderMasterMixdown(take, editState, accompanimentEngine, onProgress);
   const safeSa = (take.accompanimentMeta.sa || 'Sa').replace('#', 'sharp');
 
   let blob;
   let ext = format === 'mp3' ? 'mp3' : 'wav';
   if (format === 'video') {
     if (!take.videoBlob) {
+      buffer = null;
       throw new Error('This take has no recorded video track.');
     }
     const vid = await renderMasterVideo({ take, editState, audioBuffer: buffer, onProgress });
+    buffer = null;
     blob = vid.blob;
     ext = vid.ext;
   } else {
     blob = format === 'mp3' ? encodeMp3(buffer, onProgress) : encodeWav24(buffer);
+    buffer = null;
   }
 
   const filename = `Studio2_${safeSa}_${take.accompanimentMeta.taal}_${Date.now()}.${ext}`;
-  onProgress?.(98, 'Finalizing export...');
+  onProgress?.(98, 'Saving export...');
 
   const cap = window.Capacitor;
   const isNative = Boolean(cap?.isNativePlatform?.());
@@ -313,14 +372,15 @@ export async function exportTakeMaster({
   const Share = cap?.Plugins?.Share;
 
   if (isNative && Filesystem) {
-    const base64 = await blobToBase64(blob);
     const directory = action === 'share' ? 'CACHE' : 'DOCUMENTS';
-    const writeRes = await Filesystem.writeFile({
+    const writeRes = await writeBlobChunked({
+      Filesystem,
+      blob,
       path: `Studio2/${filename}`,
-      data: base64,
       directory,
-      recursive: true,
+      onProgress,
     });
+    blob = null;
 
     if (action === 'share' && Share) {
       await Share.share({
@@ -334,7 +394,7 @@ export async function exportTakeMaster({
     return { filename, uri: writeRes.uri, native: true };
   }
 
-  // Web / Windows browser fallback
+  // Web / Desktop browser fallback
   if (action === 'share' && navigator.canShare) {
     const file = new File([blob], filename, { type: blob.type });
     if (navigator.canShare({ files: [file] })) {
@@ -342,12 +402,14 @@ export async function exportTakeMaster({
         title: take.title || 'Studio 2.0 Master',
         files: [file],
       });
+      blob = null;
       onProgress?.(100, 'Shared');
       return { filename, native: false };
     }
   }
 
   const url = URL.createObjectURL(blob);
+  blob = null;
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;

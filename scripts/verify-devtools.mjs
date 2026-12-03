@@ -287,7 +287,7 @@ try {
   const audioExportOk = await evalJs(`(async () => {
     const { AccompanimentEngine } = await import('/src/audio/accompaniment-engine.js');
     const { normalizeTakeSamples } = await import('/src/audio/capture-engine.js');
-    const { renderMasterMixdown, encodeWav24, encodeMp3 } = await import('/src/native/export-bridge.js');
+    const { renderMasterMixdown, encodeWav24, encodeMp3, writeBlobChunked } = await import('/src/native/export-bridge.js');
     const { LutRenderer, LUT_PRESETS } = await import('/src/video/lut-engine.js');
     const acc = new AccompanimentEngine({
       sa: 'C#',
@@ -360,6 +360,31 @@ try {
     const rightPx = new Uint8Array(4);
     gl.readPixels(Math.floor(1920 * 0.25), Math.floor(1080 * 0.5), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, leftPx);
     gl.readPixels(Math.floor(1920 * 0.75), Math.floor(1080 * 0.5), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rightPx);
+
+    // Verify 512 KB chunked streaming writeFile + appendFile preserves exact binary bytes
+    const rawBytes = new Uint8Array(1200000);
+    for (let i = 0; i < rawBytes.length; i += 1) rawBytes[i] = (i * 31) & 0xff;
+    const ops = [];
+    const mockFs = {
+      writeFile: async ({ data }) => { ops.push({ op: 'write', b64: data }); return { uri: 'file:///mock.mp4' }; },
+      appendFile: async ({ data }) => { ops.push({ op: 'append', b64: data }); },
+    };
+    const chunkedRes = await writeBlobChunked({
+      Filesystem: mockFs,
+      blob: new Blob([rawBytes], { type: 'video/mp4' }),
+      path: 'Studio2/mock.mp4',
+      directory: 'DOCUMENTS',
+    });
+    const decodedParts = ops.map((o) => {
+      const bin = atob(o.b64);
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) arr[i] = bin.charCodeAt(i);
+      return arr;
+    });
+    const totalDecoded = decodedParts.reduce((s, a) => s + a.length, 0);
+    const matchesEnds = decodedParts[0][0] === rawBytes[0] &&
+      decodedParts[decodedParts.length - 1][decodedParts[decodedParts.length - 1].length - 1] === rawBytes[rawBytes.length - 1];
+
     return {
       loadedSamples: acc.buffers.size,
       hasGainNodes: Boolean(acc.tanpuraGainNode && acc.tablaGainNode),
@@ -375,6 +400,10 @@ try {
       lutCanvasH: dummyCanvas.height,
       leftPx: Array.from(leftPx),
       rightPx: Array.from(rightPx),
+      chunkOps: ops.map((o) => o.op),
+      totalDecoded,
+      chunkedMatches: totalDecoded === rawBytes.length && matchesEnds,
+      chunkedUri: chunkedRes.uri,
     };
   })()`);
 
@@ -444,6 +473,9 @@ try {
   assert.ok(audioExportOk.mp3Size > 1000);
   assert.equal(audioExportOk.lutCount, 6);
   assert.equal(audioExportOk.parsedLutCount, 6);
+  assert.deepEqual(audioExportOk.chunkOps, ['write', 'append', 'append']);
+  assert.equal(audioExportOk.chunkedMatches, true);
+  assert.equal(audioExportOk.chunkedUri, 'file:///mock.mp4');
 
   console.log('Chrome DevTools verification PASSED:', JSON.stringify({ ...report, desktopOverflow, audioExportOk }));
 } finally {

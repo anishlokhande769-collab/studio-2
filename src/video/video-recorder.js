@@ -8,7 +8,7 @@ const VIDEO_MIME_CANDIDATES = [
   'video/webm',
 ];
 
-export const VIDEO_BITS_PER_SECOND = 20_000_000;
+export const VIDEO_BITS_PER_SECOND = 12_000_000;
 
 export function pickSupportedVideoMime() {
   if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {

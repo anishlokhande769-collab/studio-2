@@ -20,7 +20,7 @@ import {
   computeSampleOffset,
   buildAlignedMicSlice,
 } from '../src/audio/polish-dsp.js';
-import { encodeWav24 } from '../src/native/export-bridge.js';
+import { encodeWav24, EXPORT_CHUNK_BYTES } from '../src/native/export-bridge.js';
 import { LUT_PRESETS, parseCubeLut } from '../src/video/lut-engine.js';
 import { VIDEO_BITS_PER_SECOND } from '../src/video/video-recorder.js';
 
@@ -211,11 +211,16 @@ assert.ok(cueEvents.some((e) => e[0] === 'ramp' && e[1] === 0 && e[2] === 17), '
 // Verify AndroidManifest CAMERA permission & MainActivity RESOURCE_VIDEO_CAPTURE grant
 const manifestText = fs.readFileSync(path.join(root, 'android/app/src/main/AndroidManifest.xml'), 'utf8');
 assert.ok(manifestText.includes('android.permission.CAMERA'), 'Manifest must request CAMERA permission');
+assert.ok(manifestText.includes('android:largeHeap="true"'), 'Manifest must enable android:largeHeap="true"');
 const mainActivityText = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/anish/studio2/MainActivity.java'), 'utf8');
 assert.ok(mainActivityText.includes('RESOURCE_VIDEO_CAPTURE'), 'MainActivity must grant RESOURCE_VIDEO_CAPTURE');
 
-// Verify 1080p 20 Mbps video constraints, portrait-friendly framing & sticky header CSS
-assert.equal(VIDEO_BITS_PER_SECOND, 20_000_000, 'Expected 20 Mbps video capture bitrate');
+// Verify 1080p 12 Mbps video constraints, chunked 512 KB export, portrait framing & sticky header CSS
+assert.equal(VIDEO_BITS_PER_SECOND, 12_000_000, 'Expected 12 Mbps video export bitrate');
+assert.equal(EXPORT_CHUNK_BYTES, 524288, 'Expected 512 KB chunked export slice size');
+const exportBridgeSrc = fs.readFileSync(path.join(root, 'src/native/export-bridge.js'), 'utf8');
+assert.ok(!exportBridgeSrc.includes('readAsDataURL'), 'Must never use FileReader.readAsDataURL for full video blobs');
+assert.ok(exportBridgeSrc.includes('Filesystem.writeFile') && exportBridgeSrc.includes('Filesystem.appendFile'), 'Must stream via writeFile + appendFile');
 const videoRecSrc = fs.readFileSync(path.join(root, 'src/video/video-recorder.js'), 'utf8');
 assert.ok(videoRecSrc.includes('ideal: 1920') && videoRecSrc.includes('ideal: 1080'), 'Expected 1080p camera constraints');
 assert.ok(videoRecSrc.includes("focusMode: 'continuous'") && videoRecSrc.includes("exposureMode: 'continuous'"), 'Expected continuous focus/exposure constraints');
