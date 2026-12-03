@@ -36,3 +36,11 @@ Do not commit or tag if any step fails.
 
 - ES modules throughout (`"type": "module"`).
 - Dependencies: `@capacitor/core|filesystem|share`, `lamejs`. Add new dependencies only with a clear reason.
+
+## Skill Selection Rules
+
+- **Baseline (every code change):** follow `karpathy-guidelines` (minimal, surgical edits; no unrequested rewrites) and `verification-before-completion` (run `node scripts/verify.mjs` and `npm run sync` before claiming a change works).
+- **New features / multi-file changes:** `writing-plans` then `executing-plans`. Skip for small single-file tweaks.
+- **Audio, Bluetooth, or build bugs:** `systematic-debugging` first, to isolate the root cause before editing.
+- **UI / CSS / layout changes:** `frontend-design` and `webapp-testing`.
+- **Capacitor or Web Audio API lookups:** query the `context7` MCP only when an API signature is unfamiliar.
