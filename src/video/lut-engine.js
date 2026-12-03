@@ -280,8 +280,16 @@ export class LutRenderer {
     const gl = this.gl;
     if (!gl || !this.program || !videoEl || videoEl.readyState < 2) return;
 
-    const vw = videoEl.videoWidth || 1280;
-    const vh = videoEl.videoHeight || 720;
+    const rawW = videoEl.videoWidth || 1920;
+    const rawH = videoEl.videoHeight || 1080;
+    // Preserve native portrait/landscape ratio up to Full-HD 1080p
+    const longMax = 1920;
+    const shortMax = 1080;
+    const rawLong = Math.max(rawW, rawH);
+    const rawShort = Math.min(rawW, rawH);
+    const scale = Math.min(1, longMax / rawLong, shortMax / rawShort);
+    const vw = Math.max(2, Math.round(rawW * scale));
+    const vh = Math.max(2, Math.round(rawH * scale));
     if (this.canvas.width !== vw || this.canvas.height !== vh) {
       this.canvas.width = vw;
       this.canvas.height = vh;

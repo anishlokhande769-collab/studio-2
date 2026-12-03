@@ -22,6 +22,7 @@ import {
 } from '../src/audio/polish-dsp.js';
 import { encodeWav24 } from '../src/native/export-bridge.js';
 import { LUT_PRESETS, parseCubeLut } from '../src/video/lut-engine.js';
+import { VIDEO_BITS_PER_SECOND } from '../src/video/video-recorder.js';
 
 const root = process.cwd();
 
@@ -213,4 +214,13 @@ assert.ok(manifestText.includes('android.permission.CAMERA'), 'Manifest must req
 const mainActivityText = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/anish/studio2/MainActivity.java'), 'utf8');
 assert.ok(mainActivityText.includes('RESOURCE_VIDEO_CAPTURE'), 'MainActivity must grant RESOURCE_VIDEO_CAPTURE');
 
-console.log('DSP, noise removal, LUT parsing, cue envelope, Android camera & 24-bit WAV checks OK.');
+// Verify 1080p 20 Mbps video constraints, portrait-friendly framing & sticky header CSS
+assert.equal(VIDEO_BITS_PER_SECOND, 20_000_000, 'Expected 20 Mbps video capture bitrate');
+const videoRecSrc = fs.readFileSync(path.join(root, 'src/video/video-recorder.js'), 'utf8');
+assert.ok(videoRecSrc.includes('ideal: 1920') && videoRecSrc.includes('ideal: 1080'), 'Expected 1080p camera constraints');
+assert.ok(videoRecSrc.includes("focusMode: 'continuous'") && videoRecSrc.includes("exposureMode: 'continuous'"), 'Expected continuous focus/exposure constraints');
+const stylesSrc = fs.readFileSync(path.join(root, 'styles.css'), 'utf8');
+assert.ok(stylesSrc.includes('position: sticky') && stylesSrc.includes('background-color: #0D1117') && stylesSrc.includes('env(safe-area-inset-top)'), 'Expected solid sticky header CSS');
+assert.ok(stylesSrc.includes('aspect-ratio: var(--video-aspect, 9 / 16)') && stylesSrc.includes('max-height: 58vh') && stylesSrc.includes('object-fit: cover'), 'Expected portrait-native cover framing');
+
+console.log('DSP, noise removal, LUT parsing, cue envelope, 1080p framing & 24-bit WAV checks OK.');

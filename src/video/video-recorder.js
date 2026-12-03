@@ -2,11 +2,13 @@
 
 const VIDEO_MIME_CANDIDATES = [
   'video/mp4;codecs=avc1',
-  'video/mp4',
   'video/webm;codecs=vp9',
   'video/webm;codecs=vp8',
+  'video/mp4',
   'video/webm',
 ];
+
+export const VIDEO_BITS_PER_SECOND = 20_000_000;
 
 export function pickSupportedVideoMime() {
   if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
@@ -37,12 +39,23 @@ export class VideoRecorder {
     this.stream = await navigator.mediaDevices.getUserMedia({
       video: {
         facingMode: { ideal: this.facingMode },
-        width: { ideal: 1280 },
-        height: { ideal: 720 },
-        frameRate: { ideal: 30 },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        frameRate: { ideal: 30, max: 60 },
       },
       audio: false,
     });
+
+    const videoTrack = this.stream.getVideoTracks()[0];
+    if (videoTrack && typeof videoTrack.applyConstraints === 'function') {
+      try {
+        await videoTrack.applyConstraints({
+          advanced: [{ focusMode: 'continuous', exposureMode: 'continuous' }],
+        });
+      } catch {
+        // Ignore when browser/driver does not support continuous focus/exposure constraints
+      }
+    }
 
     if (this.videoEl) {
       this.videoEl.srcObject = this.stream;
@@ -84,8 +97,17 @@ export class VideoRecorder {
 
     this.chunks = [];
     this.mimeType = pickSupportedVideoMime();
-    const opts = MediaRecorder.isTypeSupported?.(this.mimeType) ? { mimeType: this.mimeType } : undefined;
-    this.recorder = new MediaRecorder(this.stream, opts);
+    const opts = { videoBitsPerSecond: VIDEO_BITS_PER_SECOND };
+    if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported?.(this.mimeType)) {
+      opts.mimeType = this.mimeType;
+    }
+    try {
+      this.recorder = new MediaRecorder(this.stream, opts);
+    } catch {
+      this.recorder = opts.mimeType
+        ? new MediaRecorder(this.stream, { mimeType: opts.mimeType })
+        : new MediaRecorder(this.stream);
+    }
     this.recorder.ondataavailable = (ev) => {
       if (ev.data && ev.data.size > 0) this.chunks.push(ev.data);
     };

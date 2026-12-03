@@ -159,6 +159,19 @@ function setPillGroupActive(selector, matchAttr, value) {
   const cameraFlipBtn = $('camera-flip-btn');
   const cameraFacingLabel = $('camera-facing-label');
 
+  function syncVideoStageAspect(videoEl) {
+    const stage = videoEl?.closest('.video-stage');
+    if (!stage) return;
+    if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+      stage.style.aspectRatio = `${videoEl.videoWidth} / ${videoEl.videoHeight}`;
+    } else {
+      stage.style.removeProperty('aspect-ratio');
+    }
+  }
+
+  liveVideoEl.addEventListener('loadedmetadata', () => syncVideoStageAspect(liveVideoEl));
+  editVideoEl.addEventListener('loadedmetadata', () => syncVideoStageAspect(editVideoEl));
+
   async function setCaptureMode(mode) {
     if (capture.state !== 'idle') {
       showToast('Finish or discard current take before switching capture mode.');
@@ -177,6 +190,7 @@ function setPillGroupActive(selector, matchAttr, value) {
         liveLut.setIntensity(activeLutIntensity);
         liveLut.setMirror(videoRecorder.facingMode === 'user');
         await videoRecorder.startPreview(liveVideoEl);
+        syncVideoStageAspect(liveVideoEl);
         liveLut.startLoop(liveVideoEl);
       } catch (err) {
         showToast(`Camera access needed: ${err.message || 'Check camera permission'}`);
@@ -188,6 +202,7 @@ function setPillGroupActive(selector, matchAttr, value) {
     } else {
       liveLut.stopLoop();
       videoRecorder.stopPreview();
+      syncVideoStageAspect(liveVideoEl);
     }
   }
 
@@ -598,7 +613,10 @@ function setPillGroupActive(selector, matchAttr, value) {
       editVideoUrl = URL.createObjectURL(take.videoBlob);
       editVideoEl.src = editVideoUrl;
       editLut.preloadAllLuts().then(() => syncLutUI(take.lutId || activeLutId, take.lutIntensity ?? activeLutIntensity)).catch(() => {});
-      editVideoEl.onloadeddata = () => editLut.renderFrame(editVideoEl);
+      editVideoEl.onloadeddata = () => {
+        syncVideoStageAspect(editVideoEl);
+        editLut.renderFrame(editVideoEl);
+      };
     }
 
     $('take-title').textContent = take.title;

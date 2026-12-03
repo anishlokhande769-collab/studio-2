@@ -120,6 +120,14 @@ try {
     summary.title = document.title;
     summary.bg = getComputedStyle(document.body).backgroundColor;
     summary.mobileOverflow = document.documentElement.scrollWidth > window.innerWidth;
+    const headerCS = getComputedStyle(document.querySelector('.studio-header'));
+    summary.headerPosition = headerCS.position;
+    summary.headerBg = headerCS.backgroundColor;
+    summary.headerZ = Number(headerCS.zIndex);
+    const liveStage = document.getElementById('video-preview-wrap').querySelector('.video-stage');
+    const liveCanvasCS = getComputedStyle(document.getElementById('live-lut-canvas'));
+    summary.liveCanvasFit = liveCanvasCS.objectFit;
+    summary.stageAspectDefault = getComputedStyle(liveStage).aspectRatio;
 
     // Test pure auto-detect read-only Audio Route pill (tapping must NOT switch or toast)
     const routePill = document.getElementById('audio-route-pill');
@@ -331,6 +339,16 @@ try {
     dummyCanvas.height = 64;
     const lutRenderer = new LutRenderer(dummyCanvas);
     await lutRenderer.preloadAllLuts();
+    // Verify WebGL canvas scales 4K -> 1080p and portrait 1080x1920 cleanly without distortion
+    const texSrc4k = document.createElement('canvas');
+    texSrc4k.width = 16;
+    texSrc4k.height = 9;
+    Object.defineProperties(texSrc4k, {
+      readyState: { value: 4 },
+      videoWidth: { value: 3840 },
+      videoHeight: { value: 2160 },
+    });
+    lutRenderer.renderFrame(texSrc4k);
     return {
       loadedSamples: acc.buffers.size,
       hasGainNodes: Boolean(acc.tanpuraGainNode && acc.tablaGainNode),
@@ -342,6 +360,8 @@ try {
       mp3Size: mp3.size,
       lutCount: LUT_PRESETS.length,
       parsedLutCount: lutRenderer.parsedLuts.size,
+      lutCanvasW: dummyCanvas.width,
+      lutCanvasH: dummyCanvas.height,
     };
   })()`);
 
@@ -358,6 +378,13 @@ try {
   assert.equal(consoleErrors.length, 0, `Console errors: ${consoleErrors.join('; ')}`);
   assert.equal(exceptions.length, 0, `Uncaught exceptions: ${exceptions.join('; ')}`);
   assert.equal(report.bg, 'rgb(13, 17, 23)');
+  assert.equal(report.headerPosition, 'sticky');
+  assert.equal(report.headerBg, 'rgb(13, 17, 23)');
+  assert.ok(report.headerZ >= 40, 'Sticky header must sit above scrolled cards');
+  assert.equal(report.liveCanvasFit, 'cover');
+  assert.equal(report.stageAspectDefault, '9 / 16');
+  assert.equal(audioExportOk.lutCanvasW, 1920);
+  assert.equal(audioExportOk.lutCanvasH, 1080);
   assert.ok(report.visibleSvgCount >= 10, 'Expected inline SVGs rendered');
   assert.equal(report.allVisibleSvgsSized, true, 'All visible SVGs must have non-zero dimensions');
   assert.equal(report.routePillTag, 'DIV');

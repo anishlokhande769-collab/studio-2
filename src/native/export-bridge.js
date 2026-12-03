@@ -204,9 +204,12 @@ async function renderMasterVideo({ take, editState, audioBuffer, onProgress }) {
     videoEl.onerror = () => reject(new Error('Failed to load recorded video stem.'));
   });
 
+  const rawW = videoEl.videoWidth || 1920;
+  const rawH = videoEl.videoHeight || 1080;
+  const scale = Math.min(1, 1920 / Math.max(rawW, rawH), 1080 / Math.min(rawW, rawH));
   const canvas = document.createElement('canvas');
-  canvas.width = videoEl.videoWidth || 1280;
-  canvas.height = videoEl.videoHeight || 720;
+  canvas.width = Math.max(2, Math.round(rawW * scale));
+  canvas.height = Math.max(2, Math.round(rawH * scale));
 
   const lutRenderer = new LutRenderer(canvas);
   await lutRenderer.setLut(editState.lutId || take.lutId || 'Golden_Baithak');
@@ -230,7 +233,12 @@ async function renderMasterVideo({ take, editState, audioBuffer, onProgress }) {
 
   const mime = pickSupportedVideoMime();
   const chunks = [];
-  const recorder = new MediaRecorder(combined, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
+  let recorder;
+  try {
+    recorder = new MediaRecorder(combined, { mimeType: mime, videoBitsPerSecond: 20_000_000 });
+  } catch {
+    recorder = new MediaRecorder(combined, { mimeType: mime });
+  }
   recorder.ondataavailable = (ev) => {
     if (ev.data && ev.data.size > 0) chunks.push(ev.data);
   };
