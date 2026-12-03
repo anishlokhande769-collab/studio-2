@@ -446,6 +446,37 @@ function triggerHapticTap(isBeatOne) {
   }
 }
 
+/** Schedule smooth 30 ms gain ramps at cue boundaries (used identically by live playback & OfflineAudioContext). */
+export function scheduleCueEnvelope(gainParam, baseGain, startCtxTime, offsetSec, durationSec, cueInSec = null, cueOutSec = null) {
+  const RAMP = 0.03; // 30 ms anti-click cue fade
+  const cueIn = cueInSec !== null && cueInSec !== undefined ? Number(cueInSec) : 0;
+  const cueOut = cueOutSec !== null && cueOutSec !== undefined ? Number(cueOutSec) : Infinity;
+  const relIn = cueIn - offsetSec;
+  const relOut = cueOut - offsetSec;
+
+  if (typeof gainParam.cancelScheduledValues === 'function') {
+    gainParam.cancelScheduledValues(startCtxTime);
+  }
+  if (baseGain <= 0 || relOut <= 0 || relIn >= durationSec) {
+    gainParam.setValueAtTime(0, startCtxTime);
+    return;
+  }
+
+  if (relIn > 0.001) {
+    gainParam.setValueAtTime(0, startCtxTime);
+    gainParam.setValueAtTime(0, startCtxTime + relIn);
+    gainParam.linearRampToValueAtTime(baseGain, startCtxTime + Math.min(durationSec, relIn + RAMP));
+  } else {
+    gainParam.setValueAtTime(baseGain, startCtxTime);
+  }
+
+  if (Number.isFinite(relOut) && relOut < durationSec) {
+    const fadeStart = Math.max(relIn > 0 ? relIn + RAMP : 0, relOut - RAMP);
+    gainParam.setValueAtTime(baseGain, startCtxTime + fadeStart);
+    gainParam.linearRampToValueAtTime(0, startCtxTime + relOut);
+  }
+}
+
 export class AccompanimentEngine {
   constructor(initialParams = {}) {
     this.params = {
@@ -462,6 +493,10 @@ export class AccompanimentEngine {
       metroBpm: 100,
       metroBeatsPerBar: 4,
       metroVol: 85,
+      tanpuraCueInSec: null,
+      tanpuraCueOutSec: null,
+      tablaCueInSec: null,
+      tablaCueOutSec: null,
       ...initialParams,
     };
     this.ctx = null;
@@ -720,7 +755,7 @@ export class AccompanimentEngine {
   }
 
   /** Start live clock-synced real Tanpura drone + real WSOLA Tabla loop at optional song offset. */
-  async start(offsetSec = 0) {
+  async start(offsetSec = 0, playDurationSec = 3600) {
     await this.resumeContext();
     this.stop();
     this.isRunning = true;
@@ -728,6 +763,27 @@ export class AccompanimentEngine {
     const now = this.ctx.currentTime + 0.03;
     this._applyGains();
     this._applyFirstStringTone();
+
+    const tVol = this.params.tanpuraOn ? this.params.tanpuraVol / 100 : 0;
+    const bVol = this.params.tablaOn ? this.params.tablaVol / 100 : 0;
+    scheduleCueEnvelope(
+      this.tanpuraGainNode.gain,
+      tVol,
+      now,
+      offsetSec,
+      playDurationSec,
+      this.params.tanpuraCueInSec,
+      this.params.tanpuraCueOutSec
+    );
+    scheduleCueEnvelope(
+      this.tablaGainNode.gain,
+      bVol,
+      now,
+      offsetSec,
+      playDurationSec,
+      this.params.tablaCueInSec,
+      this.params.tablaCueOutSec
+    );
 
     // 1. Start looping real Tanpura MP3 for selected Sa
     if (this.params.tanpuraOn) {
@@ -905,12 +961,20 @@ export class AccompanimentEngine {
 
     const bus = createAccompanimentBus(offlineCtx, destinationNode);
 
-    // 1. Offline Tanpura stem
+    // 1. Offline Tanpura stem (with 30 ms timeline cue ramps)
     if (p.tanpuraOn && p.tanpuraVol > 0) {
       const tanpuraBuf = decoded.get(`tanpura-${p.sa}`);
       if (tanpuraBuf) {
         const tGain = offlineCtx.createGain();
-        tGain.gain.setValueAtTime(p.tanpuraVol / 100, 0);
+        scheduleCueEnvelope(
+          tGain.gain,
+          p.tanpuraVol / 100,
+          0,
+          offsetSec,
+          durationSec,
+          p.tanpuraCueInSec,
+          p.tanpuraCueOutSec
+        );
         const tFilter = offlineCtx.createBiquadFilter();
         tFilter.type = 'peaking';
         tFilter.Q.value = 3.0;
@@ -928,10 +992,18 @@ export class AccompanimentEngine {
       }
     }
 
-    // 2. Offline Tabla stem (WSOLA real loop + expressive fills / stroke fallback)
+    // 2. Offline Tabla stem (WSOLA real loop + expressive fills + 30 ms timeline cue ramps)
     if (p.tablaOn && p.tablaVol > 0) {
       const bGain = offlineCtx.createGain();
-      bGain.gain.setValueAtTime(p.tablaVol / 100, 0);
+      scheduleCueEnvelope(
+        bGain.gain,
+        p.tablaVol / 100,
+        0,
+        offsetSec,
+        durationSec,
+        p.tablaCueInSec,
+        p.tablaCueOutSec
+      );
       bGain.connect(bus.input);
       const tBus = buildTablaAcousticBus(offlineCtx, bGain);
       const tablaStrokes = this._getTablaStrokeMap(decoded);

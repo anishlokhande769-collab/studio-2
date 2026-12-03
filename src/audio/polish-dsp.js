@@ -201,34 +201,70 @@ export function processNoiseRemoval(rawSamples, sampleRate = 48000) {
   return out;
 }
 
-/** Deterministic stereo impulse response for Baithak / Concert Hall / Bansuri / Vocal ambience. */
-function createImpulseResponse(ctx, durationSec, decay, lpFreq, preDelaySec = 0.012) {
+/** Soft even-order tube/tape harmonic saturation curve for WaveShaperNode. */
+function createAnalogWarmthCurve(drive = 0.14) {
+  const n = 2048;
+  const curve = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) {
+    const x = (i * 2) / (n - 1) - 1;
+    // Gentle even-order + soft odd saturation keeping clean acoustic headroom
+    const shaped = x + drive * (0.55 * x * x - 0.35 * x * x * x);
+    curve[i] = Math.max(-0.98, Math.min(0.98, shaped));
+  }
+  return curve;
+}
+
+/**
+ * True stereo algorithmic reverb impulse response:
+ * multi-tap stereo early reflections + decorrelated velvet FDN/Schroeder tail with HF damping.
+ */
+function createImpulseResponse(ctx, durationSec, decay, lpFreq, preDelaySec = 0.014) {
   const sr = ctx.sampleRate;
   const len = Math.max(1, Math.floor(sr * durationSec));
   const preDelaySamples = Math.floor(sr * preDelaySec);
   const buf = ctx.createBuffer(2, len, sr);
 
+  // Discrete stereo early reflection taps (ms, leftGain, rightGain)
+  const earlyTaps = [
+    [0.008, 0.42, 0.22],
+    [0.013, 0.20, 0.40],
+    [0.019, 0.32, 0.16],
+    [0.026, 0.14, 0.30],
+    [0.034, 0.22, 0.12],
+    [0.042, 0.10, 0.20],
+  ];
+  for (const [tapSec, gL, gR] of earlyTaps) {
+    const idx = Math.floor(sr * tapSec);
+    if (idx < len) {
+      buf.getChannelData(0)[idx] += gL;
+      buf.getChannelData(1)[idx] += gR;
+    }
+  }
+
   for (let ch = 0; ch < 2; ch += 1) {
     const data = buf.getChannelData(ch);
     let lpState = 0;
     const lpAlpha = Math.min(1, (2 * Math.PI * lpFreq) / sr);
-    let seed = (ch + 1) * 7919;
+    let seed = (ch + 1) * 13007;
 
     for (let i = preDelaySamples; i < len; i += 1) {
       seed = (seed * 1664525 + 1013904223) >>> 0;
       const white = (seed / 0xffffffff) * 2 - 1;
-      const t = (i - preDelaySamples) / (len - preDelaySamples);
-      const env = Math.pow(1 - t, decay);
-      lpState += lpAlpha * (white * env - lpState);
-      data[i] = lpState;
+      // Sparse velvet-noise decorrelation for lush, grain-free stereo tail
+      const velvet = (seed & 7) === 0 ? white * 1.45 : white * 0.48;
+      const t = (i - preDelaySamples) / Math.max(1, len - preDelaySamples);
+      const env = Math.pow(1 - t, decay) * 0.38;
+      lpState += lpAlpha * (velvet * env - lpState);
+      data[i] += lpState;
     }
   }
   return buf;
 }
 
 /**
- * Shared non-destructive Mic Polish DSP chain (used by both live playback & OfflineAudioContext export).
- * Always includes: 85 Hz HPF rumble cut -> +2.5 dB @ 3.0 kHz presence shelf -> preset shaping -> -1.5 dBFS brickwall limiter.
+ * Shared non-destructive Mic Polish DSP mastering chain (live playback & OfflineAudioContext export):
+ * 75 Hz 24dB/oct sub-rumble filter -> surgical resonance & air EQ (220 Hz body, 460 Hz notch, 6.8 kHz air)
+ * -> subtle even-order tube/tape WaveShaper -> preset shaping & true stereo velvet reverb -> soft-knee limiter.
  */
 export function buildMicPolishChain(ctx, presetName, outputNode) {
   const input = ctx.createGain();
@@ -255,19 +291,35 @@ export function buildMicPolishChain(ctx, presetName, outputNode) {
     return c;
   };
 
-  // Studio clarity front-end: 85 Hz rumble filter + +2.5 dB presence shelf at 3.0 kHz
-  const rumbleHpf = makeEq('highpass', 85, 0, 0.707);
-  const clarityShelf = makeEq('highshelf', 3000, 2.5, 0.707);
-  input.connect(rumbleHpf);
-  rumbleHpf.connect(clarityShelf);
+  // 1. 75 Hz 24 dB/oct (4th-order cascaded) sub-rumble filter
+  const hpf1 = makeEq('highpass', 75, 0, 0.707);
+  const hpf2 = makeEq('highpass', 75, 0, 0.707);
 
-  // Fast anti-clip brickwall limiter at -1.5 dBFS
-  const limiter = makeComp(-1.5, 20, 0.002, 0.08, 0);
+  // 2. Surgical resonance & air EQ (220 Hz warm body, 460 Hz boxiness notch, 6.8 kHz air lift)
+  const bodyEq = makeEq('peaking', 220, presetName === 'Raw Acoustic' ? 0.8 : 1.8, 0.9);
+  const boxNotch = makeEq('peaking', 460, presetName === 'Raw Acoustic' ? -0.8 : -2.2, 2.1);
+  const airShelf = makeEq('highshelf', 6800, presetName === 'Raw Acoustic' ? 1.2 : 2.6, 0.707);
+
+  // 3. Subtle analog even-order harmonic warmth
+  const saturator = ctx.createWaveShaper();
+  saturator.curve = createAnalogWarmthCurve(presetName === 'Raw Acoustic' ? 0.06 : 0.14);
+  saturator.oversample = '2x';
+  nodes.push(saturator);
+
+  input.connect(hpf1);
+  hpf1.connect(hpf2);
+  hpf2.connect(bodyEq);
+  bodyEq.connect(boxNotch);
+  boxNotch.connect(airShelf);
+  airShelf.connect(saturator);
+
+  // 4. Transparent soft-knee mastering limiter at -1.5 dBFS
+  const limiter = makeComp(-1.5, 16, 0.002, 0.09, 6);
   limiter.connect(outputNode);
 
-  const addAmbience = (sourceNode, durationSec, decay, lpFreq, wetAmount, preDelay = 0.012) => {
+  const addAmbience = (sourceNode, durationSec, decay, lpFreq, wetAmount, preDelay = 0.014) => {
     const dry = ctx.createGain();
-    dry.gain.value = 1 - wetAmount * 0.35;
+    dry.gain.value = 1 - wetAmount * 0.3;
     const wet = ctx.createGain();
     wet.gain.value = wetAmount;
     const convolver = ctx.createConvolver();
@@ -283,50 +335,44 @@ export function buildMicPolishChain(ctx, presetName, outputNode) {
 
   switch (presetName) {
     case 'Intimate Baithak': {
-      const lowBody = makeEq('peaking', 220, 2.0, 0.9);
-      const presence = makeEq('peaking', 3200, 1.5, 1.0);
-      const comp = makeComp(-18, 2.4);
-      clarityShelf.connect(lowBody);
-      lowBody.connect(presence);
+      const presence = makeEq('peaking', 3000, 1.8, 1.0);
+      const comp = makeComp(-18, 2.4, 0.008, 0.16, 8);
+      saturator.connect(presence);
       presence.connect(comp);
-      addAmbience(comp, 0.55, 2.8, 3800, 0.14, 0.008);
+      addAmbience(comp, 0.65, 2.7, 4000, 0.16, 0.01);
       break;
     }
     case 'Concert Hall': {
-      const air = makeEq('highshelf', 6200, 2.0);
-      const comp = makeComp(-16, 3.0);
-      clarityShelf.connect(air);
-      air.connect(comp);
-      addAmbience(comp, 1.55, 2.2, 5200, 0.25, 0.022);
+      const shimmer = makeEq('peaking', 3600, 1.5, 0.9);
+      const comp = makeComp(-16, 3.0, 0.006, 0.18, 8);
+      saturator.connect(shimmer);
+      shimmer.connect(comp);
+      addAmbience(comp, 1.65, 2.15, 5200, 0.26, 0.024);
       break;
     }
     case 'Crisp Bansuri': {
-      const hp = makeEq('highpass', 110, 0, 0.707);
-      const breath = makeEq('peaking', 2800, 2.5, 1.1);
-      const sparkle = makeEq('highshelf', 6000, 2.0);
-      const comp = makeComp(-19, 2.2);
-      clarityShelf.connect(hp);
-      hp.connect(breath);
-      breath.connect(sparkle);
-      sparkle.connect(comp);
-      addAmbience(comp, 0.75, 2.6, 4800, 0.12, 0.012);
+      const hpBansuri = makeEq('highpass', 105, 0, 0.707);
+      const breath = makeEq('peaking', 2900, 2.4, 1.1);
+      const comp = makeComp(-19, 2.2, 0.008, 0.15, 8);
+      saturator.connect(hpBansuri);
+      hpBansuri.connect(breath);
+      breath.connect(comp);
+      addAmbience(comp, 0.85, 2.5, 4800, 0.14, 0.012);
       break;
     }
     case 'Warm Classical Vocal': {
-      const warmth = makeEq('peaking', 165, 3.0, 0.85);
-      const mudCut = makeEq('peaking', 440, -1.6, 1.1);
-      const proj = makeEq('peaking', 2200, 2.2, 0.9);
-      const comp = makeComp(-17, 2.8);
-      clarityShelf.connect(warmth);
-      warmth.connect(mudCut);
-      mudCut.connect(proj);
+      const chest = makeEq('peaking', 165, 2.2, 0.85);
+      const proj = makeEq('peaking', 2300, 2.2, 0.9);
+      const comp = makeComp(-17, 2.8, 0.007, 0.16, 8);
+      saturator.connect(chest);
+      chest.connect(proj);
       proj.connect(comp);
-      addAmbience(comp, 0.95, 2.5, 4100, 0.16, 0.014);
+      addAmbience(comp, 1.0, 2.4, 4200, 0.18, 0.015);
       break;
     }
     case 'Raw Acoustic':
     default: {
-      clarityShelf.connect(limiter);
+      saturator.connect(limiter);
       break;
     }
   }
@@ -518,7 +564,7 @@ export class PolishPlayer {
     this.isPlaying = true;
 
     this.micSource.start(when, 0, playDur);
-    await this.accompaniment.start(startAt);
+    await this.accompaniment.start(startAt, playDur);
 
     const tick = () => {
       if (!this.isPlaying) return;

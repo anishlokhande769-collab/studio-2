@@ -11,6 +11,7 @@ const mimeTypes = {
   '.css': 'text/css; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.cube': 'text/plain; charset=utf-8',
   '.png': 'image/png',
   '.wav': 'audio/wav',
   '.mp3': 'audio/mpeg',
@@ -109,7 +110,7 @@ try {
   const evalJs = async (expression) => {
     const res = await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     if (res.exceptionDetails) {
-      throw new Error(`Eval failed: ${res.exceptionDetails.text}`);
+      throw new Error(`Eval failed: ${res.exceptionDetails.exception?.description || res.exceptionDetails.text}`);
     }
     return res.result.value;
   };
@@ -120,13 +121,22 @@ try {
     summary.bg = getComputedStyle(document.body).backgroundColor;
     summary.mobileOverflow = document.documentElement.scrollWidth > window.innerWidth;
 
-    // Test Smart 3-state Audio Route pill & built-in mic caption
+    // Test pure auto-detect read-only Audio Route pill (tapping must NOT switch or toast)
     const routePill = document.getElementById('audio-route-pill');
     const routeLabel = document.getElementById('output-status-label');
+    summary.routePillTag = routePill.tagName;
     summary.routeLabel = routeLabel.textContent.trim();
     summary.bleedCaption = document.getElementById('bleed-status-note').textContent.trim();
     routePill.click();
+    summary.routeLabelAfterClick = routeLabel.textContent.trim();
     summary.routeTapToast = document.getElementById('studio-toast').textContent.trim();
+
+    // Check capture mode bar & video LUT UI presence
+    summary.hasCaptureModes = Boolean(document.getElementById('capture-mode-group') && document.getElementById('mode-audio-btn') && document.getElementById('mode-video-btn'));
+    summary.hasLutCanvases = Boolean(document.getElementById('live-lut-canvas') && document.getElementById('edit-lut-canvas'));
+    summary.liveLutChipCount = document.querySelectorAll('.live-lut-pill').length;
+    summary.editLutChipCount = document.querySelectorAll('.edit-lut-pill').length;
+    summary.hasVideoExportOption = Boolean(document.getElementById('export-format-video'));
 
     // Check inline SVGs render with non-zero bounding boxes on visible elements
     const visibleSvgs = Array.from(document.querySelectorAll('#panel-record svg.studio-icon, header svg.studio-icon'))
@@ -235,11 +245,27 @@ try {
     editMetroVol.dispatchEvent(new Event('input', { bubbles: true }));
     summary.syncedRecordMetroVol = document.getElementById('metro-vol-slider').value;
 
-    // Test Mic Sync Offset slider (-300..300 ms, step 5)
+    // Test Mic Sync Offset slider (-300..300 ms, step 5) & Tanpura/Tabla cue sliders
     const offsetSlider = document.getElementById('mic-offset-slider');
     offsetSlider.value = '-140';
     offsetSlider.dispatchEvent(new Event('input', { bubbles: true }));
     summary.micOffsetReadout = document.getElementById('mic-offset-readout').textContent.trim();
+
+    const tCueIn = document.getElementById('tanpura-cue-in');
+    const tCueOut = document.getElementById('tanpura-cue-out');
+    summary.hasCueControls = Boolean(
+      tCueIn &&
+      tCueOut &&
+      document.getElementById('tabla-cue-in') &&
+      document.getElementById('tabla-cue-out') &&
+      document.getElementById('tanpura-set-in-btn') &&
+      document.getElementById('tabla-set-out-btn')
+    );
+    tCueIn.value = '15';
+    tCueIn.dispatchEvent(new Event('input', { bubbles: true }));
+    tCueOut.value = '85';
+    tCueOut.dispatchEvent(new Event('input', { bubbles: true }));
+    summary.tanpuraCueReadout = document.getElementById('tanpura-cue-in-time').textContent.trim() + '-' + document.getElementById('tanpura-cue-out-time').textContent.trim();
 
     // Test Export & Share Sheet UI (click without take shows toast cleanly without errors)
     document.getElementById('export-btn').click();
@@ -248,11 +274,12 @@ try {
     return summary;
   })()`);
 
-  // Also test real sample loading + live gain nodes (>100%) + normalization + OfflineAudioContext mixdown
+  // Also test real sample loading + live gain nodes (>100%) + WebGL LUT loading + cue-window mixdown
   const audioExportOk = await evalJs(`(async () => {
     const { AccompanimentEngine } = await import('/src/audio/accompaniment-engine.js');
     const { normalizeTakeSamples } = await import('/src/audio/capture-engine.js');
     const { renderMasterMixdown, encodeWav24, encodeMp3 } = await import('/src/native/export-bridge.js');
+    const { LutRenderer, LUT_PRESETS } = await import('/src/video/lut-engine.js');
     const acc = new AccompanimentEngine({
       sa: 'C#',
       taal: 'Teentaal',
@@ -261,6 +288,10 @@ try {
       metroBpm: 120,
       metroBeatsPerBar: 4,
       metroVol: 110,
+      tanpuraCueInSec: 0.1,
+      tanpuraCueOutSec: 0.8,
+      tablaCueInSec: 0.2,
+      tablaCueOutSec: 0.9,
     });
     await acc.loadSamples();
     acc.setTanpuraVolume(150);
@@ -286,7 +317,7 @@ try {
     };
     const buf = await renderMasterMixdown(take, {
       noiseRemoval: true,
-      preset: 'Raw Acoustic',
+      preset: 'Intimate Baithak',
       trimStartPct: 0,
       trimEndPct: 100,
       micVolume: 220,
@@ -295,6 +326,11 @@ try {
     }, acc);
     const wav = encodeWav24(buf);
     const mp3 = encodeMp3(buf);
+    const dummyCanvas = document.createElement('canvas');
+    dummyCanvas.width = 64;
+    dummyCanvas.height = 64;
+    const lutRenderer = new LutRenderer(dummyCanvas);
+    await lutRenderer.preloadAllLuts();
     return {
       loadedSamples: acc.buffers.size,
       hasGainNodes: Boolean(acc.tanpuraGainNode && acc.tablaGainNode),
@@ -304,6 +340,8 @@ try {
       sr: buf.sampleRate,
       wavSize: wav.size,
       mp3Size: mp3.size,
+      lutCount: LUT_PRESETS.length,
+      parsedLutCount: lutRenderer.parsedLuts.size,
     };
   })()`);
 
@@ -322,8 +360,15 @@ try {
   assert.equal(report.bg, 'rgb(13, 17, 23)');
   assert.ok(report.visibleSvgCount >= 10, 'Expected inline SVGs rendered');
   assert.equal(report.allVisibleSvgsSized, true, 'All visible SVGs must have non-zero dimensions');
+  assert.equal(report.routePillTag, 'DIV');
   assert.ok(['Phone Speaker', 'Wired Headset', 'Bluetooth'].includes(report.routeLabel));
+  assert.equal(report.routeLabelAfterClick, report.routeLabel);
   assert.equal(report.bleedCaption, '48 kHz Built-in Mic');
+  assert.equal(report.hasCaptureModes, true);
+  assert.equal(report.hasLutCanvases, true);
+  assert.equal(report.liveLutChipCount, 6);
+  assert.equal(report.editLutChipCount, 6);
+  assert.equal(report.hasVideoExportOption, true);
   assert.equal(report.metroSummary, '128 BPM • 5/4');
   assert.equal(report.metroDotCount, 5);
   assert.equal(report.mobileOverflow, false, 'Mobile viewport has horizontal overflow');
@@ -344,6 +389,8 @@ try {
   assert.equal(report.syncedRecordTablaVol, '180');
   assert.equal(report.syncedRecordMetroVol, '135');
   assert.equal(report.micOffsetReadout, '-140 ms');
+  assert.equal(report.hasCueControls, true);
+  assert.equal(typeof report.tanpuraCueReadout, 'string');
   assert.equal(report.toastText, 'Record a take before exporting.');
   assert.equal(audioExportOk.loadedSamples, 28);
   assert.equal(audioExportOk.hasGainNodes, true);
@@ -353,6 +400,8 @@ try {
   assert.equal(audioExportOk.sr, 48000);
   assert.ok(audioExportOk.wavSize > 44);
   assert.ok(audioExportOk.mp3Size > 1000);
+  assert.equal(audioExportOk.lutCount, 6);
+  assert.equal(audioExportOk.parsedLutCount, 6);
 
   console.log('Chrome DevTools verification PASSED:', JSON.stringify({ ...report, desktopOverflow, audioExportOk }));
 } finally {

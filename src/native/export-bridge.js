@@ -1,6 +1,8 @@
 // Offline Master Mixdown (24-bit WAV / MP3) & Native Capacitor Android / Web Export Bridge
 
 import { buildAlignedMicSlice, buildMicPolishChain, processNoiseRemoval } from '../audio/polish-dsp.js';
+import { LutRenderer } from '../video/lut-engine.js';
+import { pickSupportedVideoMime } from '../video/video-recorder.js';
 
 /** Render trimmed, polished mic stem + synchronized Tanpura & Tabla stem offline at 48 kHz stereo. */
 export async function renderMasterMixdown(take, editState, accompanimentEngine, onProgress) {
@@ -184,6 +186,91 @@ async function blobToBase64(blob) {
   return btoa(binary);
 }
 
+/** Render LUT-graded Video + Mastered Stereo Audio Blob (MP4/WebM) across trimmed range. */
+async function renderMasterVideo({ take, editState, audioBuffer, onProgress }) {
+  const totalSec = take.durationSec;
+  const trimStartSec = (editState.trimStartPct / 100) * totalSec;
+  const trimEndSec = Math.max(trimStartSec + 0.1, (editState.trimEndPct / 100) * totalSec);
+  const outDuration = Math.max(0.2, trimEndSec - trimStartSec);
+
+  const videoEl = document.createElement('video');
+  videoEl.muted = true;
+  videoEl.playsInline = true;
+  const videoUrl = URL.createObjectURL(take.videoBlob);
+  videoEl.src = videoUrl;
+
+  await new Promise((resolve, reject) => {
+    videoEl.onloadedmetadata = resolve;
+    videoEl.onerror = () => reject(new Error('Failed to load recorded video stem.'));
+  });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = videoEl.videoWidth || 1280;
+  canvas.height = videoEl.videoHeight || 720;
+
+  const lutRenderer = new LutRenderer(canvas);
+  await lutRenderer.setLut(editState.lutId || take.lutId || 'Golden_Baithak');
+  lutRenderer.setIntensity(editState.lutIntensity ?? take.lutIntensity ?? 85);
+  lutRenderer.setMirror(false);
+
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AudioCtx({ sampleRate: 48000 });
+  if (ctx.state === 'suspended') await ctx.resume();
+
+  const srcNode = ctx.createBufferSource();
+  srcNode.buffer = audioBuffer;
+  const mediaDest = ctx.createMediaStreamDestination();
+  srcNode.connect(mediaDest);
+
+  const canvasStream = canvas.captureStream(30);
+  const combined = new MediaStream([
+    ...canvasStream.getVideoTracks(),
+    ...mediaDest.stream.getAudioTracks(),
+  ]);
+
+  const mime = pickSupportedVideoMime();
+  const chunks = [];
+  const recorder = new MediaRecorder(combined, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
+  recorder.ondataavailable = (ev) => {
+    if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+  };
+
+  videoEl.currentTime = trimStartSec;
+  await new Promise((resolve) => { videoEl.onseeked = resolve; });
+
+  onProgress?.(78, 'Grading & muxing video...');
+  recorder.start(250);
+  lutRenderer.startLoop(videoEl);
+  srcNode.start(0);
+  await videoEl.play();
+
+  await new Promise((resolve) => {
+    const startTs = performance.now();
+    const timer = window.setInterval(() => {
+      const elapsed = (performance.now() - startTs) / 1000;
+      const pct = Math.min(97, 78 + Math.round((elapsed / outDuration) * 19));
+      onProgress?.(pct, 'Grading & muxing video...');
+      if (elapsed >= outDuration || videoEl.currentTime >= trimEndSec) {
+        clearInterval(timer);
+        resolve();
+      }
+    }, 100);
+  });
+
+  lutRenderer.stopLoop();
+  videoEl.pause();
+  try { srcNode.stop(); } catch {}
+
+  const blob = await new Promise((resolve) => {
+    recorder.onstop = () => resolve(new Blob(chunks, { type: mime }));
+    recorder.stop();
+  });
+
+  URL.revokeObjectURL(videoUrl);
+  await ctx.close().catch(() => {});
+  return { blob, ext: mime.includes('mp4') ? 'mp4' : 'webm' };
+}
+
 /** Save or share exported master via Capacitor Android (@capacitor/filesystem + @capacitor/share) or Web. */
 export async function exportTakeMaster({
   take,
@@ -194,11 +281,22 @@ export async function exportTakeMaster({
   onProgress,
 }) {
   const buffer = await renderMasterMixdown(take, editState, accompanimentEngine, onProgress);
-  const ext = format === 'mp3' ? 'mp3' : 'wav';
   const safeSa = (take.accompanimentMeta.sa || 'Sa').replace('#', 'sharp');
-  const filename = `Studio2_${safeSa}_${take.accompanimentMeta.taal}_${Date.now()}.${ext}`;
 
-  const blob = format === 'mp3' ? encodeMp3(buffer, onProgress) : encodeWav24(buffer);
+  let blob;
+  let ext = format === 'mp3' ? 'mp3' : 'wav';
+  if (format === 'video') {
+    if (!take.videoBlob) {
+      throw new Error('This take has no recorded video track.');
+    }
+    const vid = await renderMasterVideo({ take, editState, audioBuffer: buffer, onProgress });
+    blob = vid.blob;
+    ext = vid.ext;
+  } else {
+    blob = format === 'mp3' ? encodeMp3(buffer, onProgress) : encodeWav24(buffer);
+  }
+
+  const filename = `Studio2_${safeSa}_${take.accompanimentMeta.taal}_${Date.now()}.${ext}`;
   onProgress?.(98, 'Finalizing export...');
 
   const cap = window.Capacitor;

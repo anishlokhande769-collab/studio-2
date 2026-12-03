@@ -99,7 +99,7 @@ export class CaptureEngine {
     this.accompaniment = accompanimentEngine;
     this.outputRoute = OUTPUT_ROUTE_SPEAKER; // 'Phone Speaker' | 'Wired Headset' | 'Bluetooth'
     this.outputMode = 'speaker';        // derived from outputRoute: 'speaker' | 'headphones'
-    this.micSourcePreference = 'phone'; // 'phone' (Recommended) | 'headset'
+    this.micSourcePreference = 'phone'; // Always locked to phone's built-in 48 kHz acoustic mic
     this.inputGainPct = 220;            // 100%..350%
 
     this.state = 'idle'; // 'idle' | 'recording' | 'paused'
@@ -141,30 +141,15 @@ export class CaptureEngine {
 
     this.outputRoute = route;
     this.outputMode = route === OUTPUT_ROUTE_SPEAKER ? 'speaker' : 'headphones';
-    if (route === OUTPUT_ROUTE_SPEAKER && this.micSourcePreference === 'headset') {
-      this.micSourcePreference = 'phone';
-    }
+    this.micSourcePreference = 'phone';
     this._emitRouteState();
     return this.outputRoute;
-  }
-
-  /** Toggle between Phone Studio Mic (Recommended) and Headset Mic when a headset is connected. */
-  toggleMicPreference() {
-    if (this.outputRoute === OUTPUT_ROUTE_SPEAKER) {
-      this.micSourcePreference = 'phone';
-      this._emitRouteState();
-      return null;
-    }
-    this.micSourcePreference = this.micSourcePreference === 'phone' ? 'headset' : 'phone';
-    this._emitRouteState();
-    return this.micSourcePreference;
   }
 
   _emitRouteState() {
     this.onRouteChange?.({
       outputRoute: this.outputRoute,
       outputMode: this.outputMode,
-      micSourcePreference: this.micSourcePreference,
     });
   }
 

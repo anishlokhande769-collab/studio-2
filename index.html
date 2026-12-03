@@ -19,10 +19,10 @@
           <h1 class="brand-title">Studio 2.0</h1>
         </div>
 
-        <button id="audio-route-pill" type="button" class="status-pill" title="Phone Speaker unless a headset is connected">
+        <div id="audio-route-pill" role="status" aria-live="polite" class="status-pill status-pill-readonly" title="Automatically detected audio route">
           <svg id="output-status-icon" data-icon="speaker" class="studio-icon icon-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"/><circle cx="12" cy="14" r="4"/><line x1="12" y1="6" x2="12.01" y2="6"/></svg>
           <span id="output-status-label">Phone Speaker</span>
-        </button>
+        </div>
       </div>
 
       <!-- Segmented Switch: Record vs Edit & Polish -->
@@ -40,6 +40,18 @@
 
     <!-- TAB 1: STUDIO / RECORD -->
     <main id="panel-record" role="tabpanel" aria-labelledby="tab-record" class="studio-panel">
+      <!-- Audio Only vs Video + Audio Mode Selector -->
+      <div id="capture-mode-group" class="capture-mode-bar" role="group" aria-label="Capture mode">
+        <button id="mode-audio-btn" type="button" data-mode="audio" aria-pressed="true" class="capture-mode-btn">
+          <svg class="studio-icon icon-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+          <span>Audio Only</span>
+        </button>
+        <button id="mode-video-btn" type="button" data-mode="video" aria-pressed="false" class="capture-mode-btn">
+          <svg class="studio-icon icon-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+          <span>Video + Audio</span>
+        </button>
+      </div>
+
       <div class="stage-grid">
         <!-- Left Column: Tanpura + Tabla Accompaniment + Dedicated Metronome -->
         <div class="stage-col">
@@ -218,6 +230,31 @@
               <span id="timer-display" class="timer-display tabular-nums">00:00</span>
             </div>
 
+            <div id="video-preview-wrap" class="section-block" hidden>
+              <div class="video-stage">
+                <video id="live-camera-video" playsinline muted hidden></video>
+                <canvas id="live-lut-canvas" class="video-canvas"></canvas>
+                <div class="video-overlay-top">
+                  <button id="camera-flip-btn" type="button" class="video-badge-btn" aria-label="Flip front or back camera">
+                    <span id="camera-facing-label">Front Cam</span>
+                  </button>
+                </div>
+              </div>
+              <div id="live-lut-list" class="pill-scroll no-scrollbar" role="group" aria-label="Live video LUT presets">
+                <button type="button" data-lut="Natural_Rec709" aria-pressed="false" class="pill-btn live-lut-pill">Natural Rec.709</button>
+                <button type="button" data-lut="Golden_Baithak" aria-pressed="true" class="pill-btn live-lut-pill">Golden Baithak</button>
+                <button type="button" data-lut="Kodak_Portra_400" aria-pressed="false" class="pill-btn live-lut-pill">Kodak Portra 400</button>
+                <button type="button" data-lut="Fuji_Eterna_Cinema" aria-pressed="false" class="pill-btn live-lut-pill">Fuji Eterna</button>
+                <button type="button" data-lut="Teal_Amber_Stage" aria-pressed="false" class="pill-btn live-lut-pill">Teal &amp; Amber</button>
+                <button type="button" data-lut="Classic_Noir_BW" aria-pressed="false" class="pill-btn live-lut-pill">Classic Noir</button>
+              </div>
+              <div class="row-inline">
+                <span class="label-sm" style="white-space: nowrap;">LUT Intensity</span>
+                <input id="live-lut-intensity" type="range" min="0" max="100" value="85" aria-label="Live LUT intensity" class="studio-slider">
+                <span id="live-lut-intensity-readout" class="mono-accent tabular-nums">85%</span>
+              </div>
+            </div>
+
             <div id="live-waveform" class="waveform-bars" aria-hidden="true"></div>
 
             <div class="section-block" style="gap: 8px;">
@@ -258,8 +295,32 @@
     <!-- TAB 2: EDIT & POLISH -->
     <main id="panel-edit" role="tabpanel" aria-labelledby="tab-edit" class="studio-panel" hidden>
       <div class="stage-grid">
-        <!-- Left Column: Playback, Waveform & Trim -->
+        <!-- Left Column: Video LUT Grading (if video), Playback, Waveform, Trim & Accompaniment Cues -->
         <div class="stage-col">
+          <section id="edit-video-card" aria-label="Post-record video LUT grading" class="card" hidden>
+            <div class="row-between">
+              <h2 class="section-title">Video Color Grade</h2>
+              <span id="edit-lut-summary" class="mono-accent tabular-nums">Golden Baithak • 85%</span>
+            </div>
+            <div class="video-stage">
+              <video id="edit-playback-video" playsinline muted hidden></video>
+              <canvas id="edit-lut-canvas" class="video-canvas"></canvas>
+            </div>
+            <div id="edit-lut-list" class="pill-scroll no-scrollbar" role="group" aria-label="Post-record LUT presets">
+              <button type="button" data-lut="Natural_Rec709" aria-pressed="false" class="pill-btn edit-lut-pill">Natural Rec.709</button>
+              <button type="button" data-lut="Golden_Baithak" aria-pressed="true" class="pill-btn edit-lut-pill">Golden Baithak</button>
+              <button type="button" data-lut="Kodak_Portra_400" aria-pressed="false" class="pill-btn edit-lut-pill">Kodak Portra 400</button>
+              <button type="button" data-lut="Fuji_Eterna_Cinema" aria-pressed="false" class="pill-btn edit-lut-pill">Fuji Eterna</button>
+              <button type="button" data-lut="Teal_Amber_Stage" aria-pressed="false" class="pill-btn edit-lut-pill">Teal &amp; Amber</button>
+              <button type="button" data-lut="Classic_Noir_BW" aria-pressed="false" class="pill-btn edit-lut-pill">Classic Noir</button>
+            </div>
+            <div class="row-inline">
+              <span class="label-sm" style="white-space: nowrap;">LUT Intensity</span>
+              <input id="edit-lut-intensity" type="range" min="0" max="100" value="85" aria-label="Post-record LUT intensity" class="studio-slider">
+              <span id="edit-lut-intensity-readout" class="mono-accent tabular-nums">85%</span>
+            </div>
+          </section>
+
           <section aria-label="Playback and trim" class="card">
             <div class="row-between">
               <span id="take-title" class="section-title">No take recorded yet</span>
@@ -403,6 +464,54 @@
                 <span id="edit-metro-vol-readout" class="mono-muted tabular-nums">85%</span>
               </div>
             </div>
+
+            <hr class="studio-divider">
+            <!-- Timeline Cue Ranges for Tanpura & Tabla -->
+            <div class="cue-grid" aria-label="Accompaniment timeline cues">
+              <div class="cue-row">
+                <div class="row-between">
+                  <span class="label-sm">Tanpura Cue</span>
+                  <div class="row-inline">
+                    <button id="tanpura-set-in-btn" type="button" class="cue-btn">In at Playhead</button>
+                    <button id="tanpura-set-out-btn" type="button" class="cue-btn">Out at Playhead</button>
+                  </div>
+                </div>
+                <div class="trim-inputs-grid">
+                  <div class="trim-chip">
+                    <span class="label-sm">In</span>
+                    <input id="tanpura-cue-in" type="range" min="0" max="100" value="0" aria-label="Tanpura cue in" class="studio-slider">
+                    <span id="tanpura-cue-in-time" class="mono-readout tabular-nums">00:00</span>
+                  </div>
+                  <div class="trim-chip">
+                    <span class="label-sm">Out</span>
+                    <input id="tanpura-cue-out" type="range" min="0" max="100" value="100" aria-label="Tanpura cue out" class="studio-slider">
+                    <span id="tanpura-cue-out-time" class="mono-readout tabular-nums">00:00</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="cue-row">
+                <div class="row-between">
+                  <span class="label-sm">Tabla Cue</span>
+                  <div class="row-inline">
+                    <button id="tabla-set-in-btn" type="button" class="cue-btn">In at Playhead</button>
+                    <button id="tabla-set-out-btn" type="button" class="cue-btn">Out at Playhead</button>
+                  </div>
+                </div>
+                <div class="trim-inputs-grid">
+                  <div class="trim-chip">
+                    <span class="label-sm">In</span>
+                    <input id="tabla-cue-in" type="range" min="0" max="100" value="0" aria-label="Tabla cue in" class="studio-slider">
+                    <span id="tabla-cue-in-time" class="mono-readout tabular-nums">00:00</span>
+                  </div>
+                  <div class="trim-chip">
+                    <span class="label-sm">Out</span>
+                    <input id="tabla-cue-out" type="range" min="0" max="100" value="100" aria-label="Tabla cue out" class="studio-slider">
+                    <span id="tabla-cue-out-time" class="mono-readout tabular-nums">00:00</span>
+                  </div>
+                </div>
+              </div>
+            </div>
           </section>
         </div>
 
@@ -501,6 +610,10 @@
         <button type="button" data-format="mp3" aria-pressed="false" class="format-card export-format-btn">
           <span class="format-card-title">MP3 Audio</span>
           <span class="format-card-sub">320 kbps High Quality</span>
+        </button>
+        <button id="export-format-video" type="button" data-format="video" aria-pressed="false" class="format-card export-format-btn col-12" hidden>
+          <span class="format-card-title">Mastered Video (MP4 / WebM)</span>
+          <span class="format-card-sub">WebGL LUT Grade + 48 kHz Stereo Mix</span>
         </button>
       </div>
 

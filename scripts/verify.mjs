@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-import { AccompanimentEngine, getSaFrequency, TAAL_PATTERNS, FIRST_STRING_RATIOS, SAMPLE_MANIFEST } from '../src/audio/accompaniment-engine.js';
+import { AccompanimentEngine, getSaFrequency, TAAL_PATTERNS, FIRST_STRING_RATIOS, SAMPLE_MANIFEST, scheduleCueEnvelope } from '../src/audio/accompaniment-engine.js';
 import {
   CaptureEngine,
   normalizeTakeSamples,
@@ -21,6 +21,7 @@ import {
   buildAlignedMicSlice,
 } from '../src/audio/polish-dsp.js';
 import { encodeWav24 } from '../src/native/export-bridge.js';
+import { LUT_PRESETS, parseCubeLut } from '../src/video/lut-engine.js';
 
 const root = process.cwd();
 
@@ -31,6 +32,8 @@ const jsFiles = [
   'src/audio/capture-engine.js',
   'src/audio/polish-dsp.js',
   'src/native/export-bridge.js',
+  'src/video/lut-engine.js',
+  'src/video/video-recorder.js',
   'scripts/build-www.mjs',
 ];
 for (const file of jsFiles) {
@@ -179,4 +182,35 @@ assert.equal(alignedEarlier[0], 0.75, '-140 ms offset must shift sample 6720 to 
 const alignedDelayed = buildAlignedMicSlice(impulse, 0, 0.5, 100, 48000);
 assert.equal(alignedDelayed[6720 + 4800], 0.75, '+100 ms offset must delay sample by 4800 samples');
 
-console.log('DSP, noise removal, route states, metronome, latency offset & 24-bit WAV checks OK.');
+// Read-only auto route pill: toggleMicPreference must not exist
+assert.equal(typeof CaptureEngine.prototype.toggleMicPreference, 'undefined', 'Manual mic toggle must be removed');
+
+// Verify all 6 curated 17x17x17 .cube LUTs parse cleanly
+assert.equal(LUT_PRESETS.length, 6);
+for (const preset of LUT_PRESETS) {
+  const cubePath = path.join(root, preset.file);
+  assert.ok(fs.existsSync(cubePath), `Missing LUT file: ${preset.file}`);
+  const parsed = parseCubeLut(fs.readFileSync(cubePath, 'utf8'));
+  assert.equal(parsed.size, 17, `Expected 17^3 LUT for ${preset.id}`);
+  assert.equal(parsed.data.length, 17 * 17 * 17 * 4);
+}
+
+// Verify scheduleCueEnvelope generates 30 ms fade ramps inside cue window
+const cueEvents = [];
+const mockGain = {
+  setValueAtTime: (v, t) => cueEvents.push(['set', v, t]),
+  linearRampToValueAtTime: (v, t) => cueEvents.push(['ramp', v, t]),
+};
+scheduleCueEnvelope(mockGain, 0.8, 10, 0, 10, 2, 7);
+assert.ok(cueEvents.some((e) => e[0] === 'set' && e[1] === 0 && e[2] === 12), 'Expected muted start at cue in');
+assert.ok(cueEvents.some((e) => e[0] === 'ramp' && e[1] === 0.8 && Math.abs(e[2] - 12.03) < 1e-6), 'Expected 30 ms fade-in');
+assert.ok(cueEvents.some((e) => e[0] === 'set' && e[1] === 0.8 && Math.abs(e[2] - 16.97) < 1e-6), 'Expected hold until 30 ms before cue out');
+assert.ok(cueEvents.some((e) => e[0] === 'ramp' && e[1] === 0 && e[2] === 17), 'Expected 30 ms fade-out at cue out');
+
+// Verify AndroidManifest CAMERA permission & MainActivity RESOURCE_VIDEO_CAPTURE grant
+const manifestText = fs.readFileSync(path.join(root, 'android/app/src/main/AndroidManifest.xml'), 'utf8');
+assert.ok(manifestText.includes('android.permission.CAMERA'), 'Manifest must request CAMERA permission');
+const mainActivityText = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/anish/studio2/MainActivity.java'), 'utf8');
+assert.ok(mainActivityText.includes('RESOURCE_VIDEO_CAPTURE'), 'MainActivity must grant RESOURCE_VIDEO_CAPTURE');
+
+console.log('DSP, noise removal, LUT parsing, cue envelope, Android camera & 24-bit WAV checks OK.');

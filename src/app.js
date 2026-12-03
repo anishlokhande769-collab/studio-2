@@ -4,6 +4,8 @@ import { AccompanimentEngine } from './audio/accompaniment-engine.js';
 import { CaptureEngine } from './audio/capture-engine.js';
 import { PolishPlayer, computeWaveformPeaks } from './audio/polish-dsp.js';
 import { exportTakeMaster } from './native/export-bridge.js';
+import { LutRenderer, LUT_PRESETS } from './video/lut-engine.js';
+import { VideoRecorder } from './video/video-recorder.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -57,12 +59,26 @@ function setPillGroupActive(selector, matchAttr, value) {
   const accompaniment = new AccompanimentEngine();
   const capture = new CaptureEngine(accompaniment);
   const player = new PolishPlayer(accompaniment);
+  const videoRecorder = new VideoRecorder();
 
-  // Pre-fetch offline 48 kHz WAV sample buffers immediately on startup
+  const liveVideoEl = $('live-camera-video');
+  const liveCanvasEl = $('live-lut-canvas');
+  const liveLut = new LutRenderer(liveCanvasEl);
+
+  const editVideoEl = $('edit-playback-video');
+  const editCanvasEl = $('edit-lut-canvas');
+  const editLut = new LutRenderer(editCanvasEl);
+
+  // Pre-fetch offline 48 kHz WAV samples + 6 .cube LUTs immediately on startup
   accompaniment.preloadRawSamples().catch(() => {});
+  liveLut.preloadAllLuts().catch(() => {});
 
   let activeTab = 'record';
+  let captureMode = 'audio'; // 'audio' | 'video'
+  let activeLutId = 'Golden_Baithak';
+  let activeLutIntensity = 85;
   let currentTake = null;
+  let editVideoUrl = null;
   let takeCounter = 0;
   let exportFormat = 'wav';
   let timerRaf = null;
@@ -118,45 +134,108 @@ function setPillGroupActive(selector, matchAttr, value) {
     });
   }
 
-  // --- Audio route pill (HD Headphones / Speaker + Phone Studio Mic vs Headset Mic) ---
-  const routePillBtn = $('audio-route-pill');
+  // --- Pure Auto-Detect Audio Route Pill (Read-Only) ---
+  const routePill = $('audio-route-pill');
   const outputIcon = $('output-status-icon');
   const outputLabel = $('output-status-label');
   const bleedNote = $('bleed-status-note');
 
-  function renderAudioRoute({ outputRoute, outputMode, micSourcePreference }) {
+  function renderAudioRoute({ outputRoute, outputMode }) {
     const isHp = outputMode === 'headphones';
-    const isPhoneMic = micSourcePreference === 'phone';
     setSvgIcon(outputIcon, isHp ? 'headphones' : 'speaker');
     outputLabel.textContent = outputRoute || 'Phone Speaker';
-    routePillBtn.title = isPhoneMic
-      ? 'Tap to use the headset mic (only when a headset is connected)'
-      : 'Tap to use the phone mic';
-    bleedNote.textContent = isPhoneMic
-      ? '48 kHz Built-in Mic'
-      : '48 kHz Headset Mic';
+    routePill.title = `Auto-detected route: ${outputLabel.textContent}`;
+    bleedNote.textContent = '48 kHz Built-in Mic';
     syncSpeakerSafeMetronome();
   }
 
   capture.onRouteChange = renderAudioRoute;
   capture.initDeviceWatcher();
 
-  routePillBtn.addEventListener('click', () => {
+  // --- Capture Mode (Audio Only vs Video + Audio) & Live LUT Camera ---
+  const modeAudioBtn = $('mode-audio-btn');
+  const modeVideoBtn = $('mode-video-btn');
+  const videoPreviewWrap = $('video-preview-wrap');
+  const cameraFlipBtn = $('camera-flip-btn');
+  const cameraFacingLabel = $('camera-facing-label');
+
+  async function setCaptureMode(mode) {
     if (capture.state !== 'idle') {
-      showToast('Finish or discard current take before switching microphone.');
+      showToast('Finish or discard current take before switching capture mode.');
       return;
     }
-    if (capture.outputRoute === 'Phone Speaker') {
-      showToast('Connect wired or Bluetooth headphones to use Headset Mic.');
-      return;
+    captureMode = mode === 'video' ? 'video' : 'audio';
+    const isVid = captureMode === 'video';
+    modeAudioBtn.setAttribute('aria-pressed', String(!isVid));
+    modeVideoBtn.setAttribute('aria-pressed', String(isVid));
+    videoPreviewWrap.hidden = !isVid;
+
+    if (isVid) {
+      try {
+        await liveLut.preloadAllLuts();
+        await liveLut.setLut(activeLutId);
+        liveLut.setIntensity(activeLutIntensity);
+        liveLut.setMirror(videoRecorder.facingMode === 'user');
+        await videoRecorder.startPreview(liveVideoEl);
+        liveLut.startLoop(liveVideoEl);
+      } catch (err) {
+        showToast(`Camera access needed: ${err.message || 'Check camera permission'}`);
+        captureMode = 'audio';
+        modeAudioBtn.setAttribute('aria-pressed', 'true');
+        modeVideoBtn.setAttribute('aria-pressed', 'false');
+        videoPreviewWrap.hidden = true;
+      }
+    } else {
+      liveLut.stopLoop();
+      videoRecorder.stopPreview();
     }
-    const nextPref = capture.toggleMicPreference();
-    showToast(
-      nextPref === 'phone'
-        ? 'Mic: Phone Mic (48 kHz Built-in)'
-        : 'Mic: Headset Mic (48 kHz)'
-    );
+  }
+
+  modeAudioBtn.addEventListener('click', () => setCaptureMode('audio'));
+  modeVideoBtn.addEventListener('click', () => setCaptureMode('video'));
+
+  cameraFlipBtn.addEventListener('click', async () => {
+    try {
+      const nextFacing = await videoRecorder.flipCamera();
+      cameraFacingLabel.textContent = nextFacing === 'user' ? 'Front Cam' : 'Back Cam';
+      liveLut.setMirror(nextFacing === 'user');
+    } catch (err) {
+      showToast(`Camera switch failed: ${err.message || err}`);
+    }
   });
+
+  function syncLutUI(lutId, intensity) {
+    activeLutId = lutId;
+    activeLutIntensity = intensity;
+    setPillGroupActive('.live-lut-pill', 'lut', lutId);
+    setPillGroupActive('.edit-lut-pill', 'lut', lutId);
+    $('live-lut-intensity').value = intensity;
+    $('live-lut-intensity-readout').textContent = `${intensity}%`;
+    $('edit-lut-intensity').value = intensity;
+    $('edit-lut-intensity-readout').textContent = `${intensity}%`;
+    const presetName = LUT_PRESETS.find((p) => p.id === lutId)?.name || lutId;
+    $('edit-lut-summary').textContent = `${presetName} • ${intensity}%`;
+
+    liveLut.setLut(lutId).catch(() => {});
+    liveLut.setIntensity(intensity);
+    editLut.setLut(lutId).then(() => {
+      if (currentTake?.videoBlob && editVideoEl.readyState >= 2) {
+        editLut.renderFrame(editVideoEl);
+      }
+    }).catch(() => {});
+    editLut.setIntensity(intensity);
+
+    if (currentTake) {
+      currentTake.lutId = lutId;
+      currentTake.lutIntensity = intensity;
+    }
+  }
+
+  document.querySelectorAll('.live-lut-pill, .edit-lut-pill').forEach((btn) => {
+    btn.addEventListener('click', () => syncLutUI(btn.dataset.lut, activeLutIntensity));
+  });
+  $('live-lut-intensity').addEventListener('input', (e) => syncLutUI(activeLutId, Number(e.target.value)));
+  $('edit-lut-intensity').addEventListener('input', (e) => syncLutUI(activeLutId, Number(e.target.value)));
 
   // --- Tab switching (Record vs Edit & Polish) ---
   const tabRecord = $('tab-record');
@@ -467,22 +546,28 @@ function setPillGroupActive(selector, matchAttr, value) {
     try {
       if (capture.state === 'recording') {
         capture.pauseRecording();
+        if (captureMode === 'video') videoRecorder.pauseRecording();
         cancelAnimationFrame(timerRaf);
         renderRecordState();
       } else {
+        if (captureMode === 'video') {
+          await videoRecorder.startOrResumeRecording(liveVideoEl);
+        }
         await capture.startRecording();
         renderRecordState();
         updateRecordTimerLoop();
       }
     } catch (err) {
-      showToast(`Mic access needed: ${err.message || 'Check microphone permission'}`);
+      showToast(`Mic/camera access needed: ${err.message || 'Check permissions'}`);
       capture.discardTake();
+      videoRecorder.discard();
       renderRecordState();
     }
   });
 
   $('discard-btn').addEventListener('click', () => {
     capture.discardTake();
+    videoRecorder.discard();
     cancelAnimationFrame(timerRaf);
     timerDisplay.textContent = '00:00';
     meterFill.style.width = '0%';
@@ -497,9 +582,29 @@ function setPillGroupActive(selector, matchAttr, value) {
     currentTake = take;
     player.setTake(take);
 
+    if (editVideoUrl) {
+      URL.revokeObjectURL(editVideoUrl);
+      editVideoUrl = null;
+    }
+    const hasVideo = Boolean(take.videoBlob);
+    $('edit-video-card').hidden = !hasVideo;
+    $('export-format-video').hidden = !hasVideo;
+    if (exportFormat === 'video' && !hasVideo) {
+      exportFormat = 'wav';
+      setPillGroupActive('.export-format-btn', 'format', 'wav');
+    }
+
+    if (hasVideo) {
+      editVideoUrl = URL.createObjectURL(take.videoBlob);
+      editVideoEl.src = editVideoUrl;
+      editLut.preloadAllLuts().then(() => syncLutUI(take.lutId || activeLutId, take.lutIntensity ?? activeLutIntensity)).catch(() => {});
+      editVideoEl.onloadeddata = () => editLut.renderFrame(editVideoEl);
+    }
+
     $('take-title').textContent = take.title;
     $('trim-start').value = 0;
     $('trim-end').value = 100;
+    resetCueSliders();
     setMicSyncOffset(0);
     $('bt-offset-chip').hidden = take.outputRoute !== 'Bluetooth';
     updateTrimUI();
@@ -510,10 +615,17 @@ function setPillGroupActive(selector, matchAttr, value) {
     syncAccompanimentUI();
   }
 
-  $('done-edit-btn').addEventListener('click', () => {
+  $('done-edit-btn').addEventListener('click', async () => {
     cancelAnimationFrame(timerRaf);
     if (capture.state !== 'idle' && capture.getElapsedSeconds() > 0.15) {
+      const videoMeta = captureMode === 'video' ? await videoRecorder.finalizeVideo() : null;
       const take = capture.finalizeTake();
+      if (videoMeta) {
+        take.videoBlob = videoMeta.videoBlob;
+        take.videoMimeType = videoMeta.videoMimeType;
+        take.lutId = activeLutId;
+        take.lutIntensity = activeLutIntensity;
+      }
       timerDisplay.textContent = '00:00';
       meterFill.style.width = '0%';
       inputDb.textContent = '-inf dB';
@@ -521,7 +633,12 @@ function setPillGroupActive(selector, matchAttr, value) {
       loadTakeIntoEditor(take);
     } else if (capture.state !== 'idle') {
       capture.discardTake();
+      videoRecorder.discard();
       renderRecordState();
+    }
+    if (captureMode === 'video') {
+      liveLut.stopLoop();
+      videoRecorder.stopPreview();
     }
     switchTab('edit');
   });
@@ -575,13 +692,20 @@ function setPillGroupActive(selector, matchAttr, value) {
   player.onProgress = updatePlayheadUI;
   player.onEnded = () => {
     setSvgIcon($('play-pause-icon'), 'play');
+    editLut.stopLoop();
+    editVideoEl.pause();
   };
 
   $('waveform-viewport').addEventListener('click', (e) => {
     if (!currentTake || currentTake.durationSec <= 0) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    player.seek(pct * currentTake.durationSec, false);
+    const targetSec = pct * currentTake.durationSec;
+    player.seek(targetSec, false);
+    if (currentTake.videoBlob) {
+      editVideoEl.currentTime = targetSec;
+      editVideoEl.onseeked = () => editLut.renderFrame(editVideoEl);
+    }
   });
 
   $('play-pause-btn').addEventListener('click', async () => {
@@ -592,21 +716,120 @@ function setPillGroupActive(selector, matchAttr, value) {
     if (player.isPlaying) {
       player.pause();
       setSvgIcon($('play-pause-icon'), 'play');
+      editLut.stopLoop();
+      editVideoEl.pause();
     } else {
       await player.play();
       setSvgIcon($('play-pause-icon'), 'pause');
+      if (currentTake.videoBlob) {
+        editVideoEl.currentTime = player.getCurrentPlayhead();
+        editLut.setMirror(false);
+        editLut.startLoop(editVideoEl);
+        editVideoEl.play().catch(() => {});
+      }
     }
   });
 
   $('skip-back-btn').addEventListener('click', () => {
     if (!currentTake) return;
     player.seek(-5, true);
+    if (currentTake.videoBlob) editVideoEl.currentTime = player.getCurrentPlayhead();
   });
 
   $('skip-fwd-btn').addEventListener('click', () => {
     if (!currentTake) return;
     player.seek(5, true);
+    if (currentTake.videoBlob) editVideoEl.currentTime = player.getCurrentPlayhead();
   });
+
+  // --- Timeline Cue Ranges (Tanpura & Tabla) ---
+  function resetCueSliders() {
+    $('tanpura-cue-in').value = 0;
+    $('tanpura-cue-out').value = 100;
+    $('tabla-cue-in').value = 0;
+    $('tabla-cue-out').value = 100;
+    syncCueState();
+  }
+
+  function syncCueState(changedTarget = null) {
+    let tanIn = Number($('tanpura-cue-in').value);
+    let tanOut = Number($('tanpura-cue-out').value);
+    if (tanOut - tanIn < 2) {
+      if (changedTarget === 'tanIn') {
+        tanIn = Math.max(0, tanOut - 2);
+        $('tanpura-cue-in').value = tanIn;
+      } else {
+        tanOut = Math.min(100, tanIn + 2);
+        $('tanpura-cue-out').value = tanOut;
+      }
+    }
+
+    let tabIn = Number($('tabla-cue-in').value);
+    let tabOut = Number($('tabla-cue-out').value);
+    if (tabOut - tabIn < 2) {
+      if (changedTarget === 'tabIn') {
+        tabIn = Math.max(0, tabOut - 2);
+        $('tabla-cue-in').value = tabIn;
+      } else {
+        tabOut = Math.min(100, tabIn + 2);
+        $('tabla-cue-out').value = tabOut;
+      }
+    }
+
+    const total = currentTake?.durationSec || 0;
+    const tanInSec = (tanIn / 100) * total;
+    const tanOutSec = (tanOut / 100) * total;
+    const tabInSec = (tabIn / 100) * total;
+    const tabOutSec = (tabOut / 100) * total;
+
+    $('tanpura-cue-in-time').textContent = formatTime(tanInSec);
+    $('tanpura-cue-out-time').textContent = formatTime(tanOutSec);
+    $('tabla-cue-in-time').textContent = formatTime(tabInSec);
+    $('tabla-cue-out-time').textContent = formatTime(tabOutSec);
+
+    const cuePatch = total > 0
+      ? {
+          tanpuraCueInSec: tanIn === 0 ? null : tanInSec,
+          tanpuraCueOutSec: tanOut === 100 ? null : tanOutSec,
+          tablaCueInSec: tabIn === 0 ? null : tabInSec,
+          tablaCueOutSec: tabOut === 100 ? null : tabOutSec,
+        }
+      : {
+          tanpuraCueInSec: null,
+          tanpuraCueOutSec: null,
+          tablaCueInSec: null,
+          tablaCueOutSec: null,
+        };
+
+    accompaniment.updateParams(cuePatch);
+    if (currentTake) {
+      Object.assign(currentTake.accompanimentMeta, cuePatch);
+    }
+    if (player.isPlaying) {
+      player.play(player.getCurrentPlayhead()).catch(() => {});
+    }
+  }
+
+  $('tanpura-cue-in').addEventListener('input', () => syncCueState('tanIn'));
+  $('tanpura-cue-out').addEventListener('input', () => syncCueState('tanOut'));
+  $('tabla-cue-in').addEventListener('input', () => syncCueState('tabIn'));
+  $('tabla-cue-out').addEventListener('input', () => syncCueState('tabOut'));
+
+  function setCueAtPlayhead(sliderId, kind) {
+    const total = currentTake?.durationSec || 0;
+    if (total <= 0) {
+      showToast('Record a take first to set timeline cues.');
+      return;
+    }
+    const pct = Math.max(0, Math.min(100, Math.round((player.getCurrentPlayhead() / total) * 100)));
+    $(sliderId).value = pct;
+    syncCueState(kind);
+  }
+
+  $('tanpura-set-in-btn').addEventListener('click', () => setCueAtPlayhead('tanpura-cue-in', 'tanIn'));
+  $('tanpura-set-out-btn').addEventListener('click', () => setCueAtPlayhead('tanpura-cue-out', 'tanOut'));
+  $('tabla-set-in-btn').addEventListener('click', () => setCueAtPlayhead('tabla-cue-in', 'tabIn'));
+  $('tabla-set-out-btn').addEventListener('click', () => setCueAtPlayhead('tabla-cue-out', 'tabOut'));
 
   // Noise Removal toggle
   const noiseToggle = $('noise-toggle');
@@ -660,7 +883,12 @@ function setPillGroupActive(selector, matchAttr, value) {
     showToast('Applied -140 ms Bluetooth sync offset');
   });
 
-  $('new-take-btn').addEventListener('click', () => switchTab('record'));
+  $('new-take-btn').addEventListener('click', () => {
+    switchTab('record');
+    if (captureMode === 'video') {
+      setCaptureMode('video');
+    }
+  });
 
   // --- Export & Share Sheet ---
   const exportBackdrop = $('export-backdrop');
@@ -704,7 +932,7 @@ function setPillGroupActive(selector, matchAttr, value) {
     try {
       const res = await exportTakeMaster({
         take: currentTake,
-        editState: { ...player.state },
+        editState: { ...player.state, lutId: activeLutId, lutIntensity: activeLutIntensity },
         accompanimentEngine: accompaniment,
         format: exportFormat,
         action,

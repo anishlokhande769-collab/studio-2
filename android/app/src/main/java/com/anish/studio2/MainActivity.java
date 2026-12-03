@@ -9,14 +9,18 @@ import android.content.pm.PackageManager;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.webkit.PermissionRequest;
 import androidx.activity.EdgeToEdge;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebChromeClient;
+import java.util.ArrayList;
+import java.util.List;
 
 public class MainActivity extends BridgeActivity {
 
-    private static final int REQ_RECORD_AUDIO = 1001;
+    private static final int REQ_MEDIA_PERMISSIONS = 1001;
     private boolean routeReceiverRegistered = false;
 
     private final BroadcastReceiver audioRouteReceiver = new BroadcastReceiver() {
@@ -37,7 +41,8 @@ public class MainActivity extends BridgeActivity {
         EdgeToEdge.enable(this);
         registerAudioRouteReceiver();
         lockMediaAudioRouting();
-        ensureMicPermission();
+        configureWebViewPermissions();
+        ensureMediaPermissions();
     }
 
     @Override
@@ -56,6 +61,35 @@ public class MainActivity extends BridgeActivity {
             routeReceiverRegistered = false;
         }
         super.onDestroy();
+    }
+
+    private void configureWebViewPermissions() {
+        if (this.bridge == null || this.bridge.getWebView() == null) return;
+        this.bridge.getWebView().setWebChromeClient(new BridgeWebChromeClient(this.bridge) {
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                lockMediaAudioRouting();
+                List<String> grantedResources = new ArrayList<>();
+                boolean hasAudioPerm = ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO)
+                        == PackageManager.PERMISSION_GRANTED;
+                boolean hasCameraPerm = ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.CAMERA)
+                        == PackageManager.PERMISSION_GRANTED;
+
+                for (String res : request.getResources()) {
+                    if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res) && hasAudioPerm) {
+                        grantedResources.add(res);
+                    } else if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res) && hasCameraPerm) {
+                        grantedResources.add(res);
+                    }
+                }
+
+                if (grantedResources.size() == request.getResources().length && !grantedResources.isEmpty()) {
+                    runOnUiThread(() -> request.grant(grantedResources.toArray(new String[0])));
+                    return;
+                }
+                super.onPermissionRequest(request);
+            }
+        });
     }
 
     private void registerAudioRouteReceiver() {
@@ -81,13 +115,21 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private void ensureMicPermission() {
+    private void ensureMediaPermissions() {
+        List<String> needed = new ArrayList<>();
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.RECORD_AUDIO);
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.CAMERA);
+        }
+        if (!needed.isEmpty()) {
             ActivityCompat.requestPermissions(
                     this,
-                    new String[] { Manifest.permission.RECORD_AUDIO },
-                    REQ_RECORD_AUDIO
+                    needed.toArray(new String[0]),
+                    REQ_MEDIA_PERMISSIONS
             );
         }
     }

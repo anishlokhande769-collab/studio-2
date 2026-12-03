@@ -936,6 +936,128 @@ input[type="range"].studio-slider::-moz-range-thumb {
   display: none !important;
 }
 
+.status-pill-readonly {
+  cursor: default;
+}
+
+/* Capture Mode Bar (Audio Only vs Video + Audio) */
+.capture-mode-bar {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  padding: 4px;
+  border-radius: var(--radius-full);
+  background: var(--surface-container);
+  border: 1px solid var(--outline-variant);
+}
+
+.capture-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  border-radius: var(--radius-full);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--on-surface-variant);
+  transition: background-color var(--ease-state), color var(--ease-state);
+}
+
+.capture-mode-btn[aria-pressed="true"] {
+  background: rgba(229, 169, 60, 0.16);
+  color: var(--primary);
+  border: 1px solid rgba(229, 169, 60, 0.45);
+}
+
+/* Live & Edit WebGL LUT Video Stage */
+.video-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-md);
+  background: #070A0E;
+  border: 1px solid var(--outline-variant);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.video-stage[hidden],
+.card[hidden],
+.section-block[hidden] {
+  display: none !important;
+}
+
+.video-canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.video-overlay-top {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  gap: 6px;
+  z-index: 5;
+}
+
+.video-badge-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: var(--radius-full);
+  background: rgba(13, 17, 23, 0.8);
+  border: 1px solid var(--outline-variant);
+  color: var(--on-surface);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.video-badge-btn:hover {
+  border-color: var(--primary);
+}
+
+/* Timeline Cue Controls */
+.cue-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cue-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface-container-low);
+  border: 1px solid var(--outline-variant);
+}
+
+.cue-btn {
+  padding: 2px 7px;
+  border-radius: var(--radius-full);
+  background: var(--surface-container-high);
+  border: 1px solid var(--outline-variant);
+  color: var(--primary);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.cue-btn:hover {
+  border-color: var(--primary);
+}
+
+.format-card[hidden] {
+  display: none !important;
+}
+
 /* Export & Share Sheet */
 .sheet-backdrop {
   position: fixed;
