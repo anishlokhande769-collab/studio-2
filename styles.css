@@ -977,13 +977,11 @@ input[type="range"].studio-slider::-moz-range-thumb {
   border: 1px solid rgba(229, 169, 60, 0.45);
 }
 
-/* Live & Edit WebGL LUT Video Stage (Portrait-native 9:16 default, updates dynamically to stream aspect) */
+/* Live & Edit WebGL LUT Video Stage (Portrait 3:4 default, locks 1:1 to stream videoWidth/videoHeight) */
 .video-stage {
   position: relative;
   width: 100%;
-  max-width: 100%;
-  aspect-ratio: var(--video-aspect, 9 / 16);
-  max-height: 58vh;
+  aspect-ratio: var(--video-aspect, 3 / 4);
   margin-inline: auto;
   border-radius: var(--radius-md);
   background: #070A0E;
@@ -1000,12 +998,18 @@ input[type="range"].studio-slider::-moz-range-thumb {
   display: none !important;
 }
 
-.video-stage video,
-.video-stage canvas,
+.video-source-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+
 .video-canvas {
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+  height: auto;
   display: block;
 }
 
@@ -1197,7 +1201,6 @@ input[type="range"].studio-slider::-moz-range-thumb {
 
   .video-stage {
     aspect-ratio: var(--video-aspect, 16 / 9);
-    max-height: 62vh;
   }
 
   .header-top {

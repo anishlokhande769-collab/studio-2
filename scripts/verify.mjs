@@ -221,6 +221,8 @@ assert.ok(videoRecSrc.includes('ideal: 1920') && videoRecSrc.includes('ideal: 10
 assert.ok(videoRecSrc.includes("focusMode: 'continuous'") && videoRecSrc.includes("exposureMode: 'continuous'"), 'Expected continuous focus/exposure constraints');
 const stylesSrc = fs.readFileSync(path.join(root, 'styles.css'), 'utf8');
 assert.ok(stylesSrc.includes('position: sticky') && stylesSrc.includes('background-color: #0D1117') && stylesSrc.includes('env(safe-area-inset-top)'), 'Expected solid sticky header CSS');
-assert.ok(stylesSrc.includes('aspect-ratio: var(--video-aspect, 9 / 16)') && stylesSrc.includes('max-height: 58vh') && stylesSrc.includes('object-fit: cover'), 'Expected portrait-native cover framing');
+assert.ok(stylesSrc.includes('aspect-ratio: var(--video-aspect, 3 / 4)') && stylesSrc.includes('height: auto;'), 'Expected native unstretched 3/4 default framing');
+const lutEngineSrc = fs.readFileSync(path.join(root, 'src/video/lut-engine.js'), 'utf8');
+assert.ok(!lutEngineSrc.includes('uSplit') && !lutEngineSrc.includes('splitPosition'), 'No 50/50 split uniform allowed in LUT shader');
 
 console.log('DSP, noise removal, LUT parsing, cue envelope, 1080p framing & 24-bit WAV checks OK.');

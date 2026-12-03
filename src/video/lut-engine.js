@@ -84,7 +84,11 @@ void main() {
 }`;
 
 const FRAG_WEBGL1 = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 uniform sampler2D u_tex;
 uniform sampler2D u_lutAtlas;
 uniform float u_intensity;
@@ -280,16 +284,8 @@ export class LutRenderer {
     const gl = this.gl;
     if (!gl || !this.program || !videoEl || videoEl.readyState < 2) return;
 
-    const rawW = videoEl.videoWidth || 1920;
-    const rawH = videoEl.videoHeight || 1080;
-    // Preserve native portrait/landscape ratio up to Full-HD 1080p
-    const longMax = 1920;
-    const shortMax = 1080;
-    const rawLong = Math.max(rawW, rawH);
-    const rawShort = Math.min(rawW, rawH);
-    const scale = Math.min(1, longMax / rawLong, shortMax / rawShort);
-    const vw = Math.max(2, Math.round(rawW * scale));
-    const vh = Math.max(2, Math.round(rawH * scale));
+    const vw = videoEl.videoWidth || 1920;
+    const vh = videoEl.videoHeight || 1080;
     if (this.canvas.width !== vw || this.canvas.height !== vh) {
       this.canvas.width = vw;
       this.canvas.height = vh;

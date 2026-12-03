@@ -163,14 +163,19 @@ function setPillGroupActive(selector, matchAttr, value) {
     const stage = videoEl?.closest('.video-stage');
     if (!stage) return;
     if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
-      stage.style.aspectRatio = `${videoEl.videoWidth} / ${videoEl.videoHeight}`;
+      const ratio = `${videoEl.videoWidth} / ${videoEl.videoHeight}`;
+      stage.style.setProperty('--video-aspect', ratio);
+      stage.style.aspectRatio = ratio;
     } else {
+      stage.style.removeProperty('--video-aspect');
       stage.style.removeProperty('aspect-ratio');
     }
   }
 
   liveVideoEl.addEventListener('loadedmetadata', () => syncVideoStageAspect(liveVideoEl));
+  liveVideoEl.addEventListener('resize', () => syncVideoStageAspect(liveVideoEl));
   editVideoEl.addEventListener('loadedmetadata', () => syncVideoStageAspect(editVideoEl));
+  editVideoEl.addEventListener('resize', () => syncVideoStageAspect(editVideoEl));
 
   async function setCaptureMode(mode) {
     if (capture.state !== 'idle') {

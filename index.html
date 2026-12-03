@@ -232,7 +232,7 @@
 
             <div id="video-preview-wrap" class="section-block" hidden>
               <div class="video-stage">
-                <video id="live-camera-video" playsinline muted hidden></video>
+                <video id="live-camera-video" playsinline muted autoplay class="video-source-hidden"></video>
                 <canvas id="live-lut-canvas" class="video-canvas"></canvas>
                 <div class="video-overlay-top">
                   <button id="camera-flip-btn" type="button" class="video-badge-btn" aria-label="Flip front or back camera">
@@ -303,7 +303,7 @@
               <span id="edit-lut-summary" class="mono-accent tabular-nums">Golden Baithak • 85%</span>
             </div>
             <div class="video-stage">
-              <video id="edit-playback-video" playsinline muted hidden></video>
+              <video id="edit-playback-video" playsinline muted class="video-source-hidden"></video>
               <canvas id="edit-lut-canvas" class="video-canvas"></canvas>
             </div>
             <div id="edit-lut-list" class="pill-scroll no-scrollbar" role="group" aria-label="Post-record LUT presets">

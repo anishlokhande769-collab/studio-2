@@ -125,8 +125,9 @@ try {
     summary.headerBg = headerCS.backgroundColor;
     summary.headerZ = Number(headerCS.zIndex);
     const liveStage = document.getElementById('video-preview-wrap').querySelector('.video-stage');
-    const liveCanvasCS = getComputedStyle(document.getElementById('live-lut-canvas'));
-    summary.liveCanvasFit = liveCanvasCS.objectFit;
+    const liveCanvasEl = document.getElementById('live-lut-canvas');
+    const liveCanvasCS = getComputedStyle(liveCanvasEl);
+    summary.liveCanvasDisplay = liveCanvasCS.display;
     summary.stageAspectDefault = getComputedStyle(liveStage).aspectRatio;
 
     // Test pure auto-detect read-only Audio Route pill (tapping must NOT switch or toast)
@@ -339,16 +340,26 @@ try {
     dummyCanvas.height = 64;
     const lutRenderer = new LutRenderer(dummyCanvas);
     await lutRenderer.preloadAllLuts();
-    // Verify WebGL canvas scales 4K -> 1080p and portrait 1080x1920 cleanly without distortion
-    const texSrc4k = document.createElement('canvas');
-    texSrc4k.width = 16;
-    texSrc4k.height = 9;
-    Object.defineProperties(texSrc4k, {
+    await lutRenderer.setLut('Golden_Baithak');
+    lutRenderer.setIntensity(100);
+    // Verify WebGL canvas matches incoming frame dimensions & grades 100% uniformly with zero 50/50 split seam
+    const texSrc = document.createElement('canvas');
+    texSrc.width = 16;
+    texSrc.height = 9;
+    const tCtx = texSrc.getContext('2d');
+    tCtx.fillStyle = '#808080';
+    tCtx.fillRect(0, 0, 16, 9);
+    Object.defineProperties(texSrc, {
       readyState: { value: 4 },
-      videoWidth: { value: 3840 },
-      videoHeight: { value: 2160 },
+      videoWidth: { value: 1920 },
+      videoHeight: { value: 1080 },
     });
-    lutRenderer.renderFrame(texSrc4k);
+    lutRenderer.renderFrame(texSrc);
+    const gl = lutRenderer.gl;
+    const leftPx = new Uint8Array(4);
+    const rightPx = new Uint8Array(4);
+    gl.readPixels(Math.floor(1920 * 0.25), Math.floor(1080 * 0.5), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, leftPx);
+    gl.readPixels(Math.floor(1920 * 0.75), Math.floor(1080 * 0.5), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rightPx);
     return {
       loadedSamples: acc.buffers.size,
       hasGainNodes: Boolean(acc.tanpuraGainNode && acc.tablaGainNode),
@@ -362,6 +373,8 @@ try {
       parsedLutCount: lutRenderer.parsedLuts.size,
       lutCanvasW: dummyCanvas.width,
       lutCanvasH: dummyCanvas.height,
+      leftPx: Array.from(leftPx),
+      rightPx: Array.from(rightPx),
     };
   })()`);
 
@@ -381,10 +394,12 @@ try {
   assert.equal(report.headerPosition, 'sticky');
   assert.equal(report.headerBg, 'rgb(13, 17, 23)');
   assert.ok(report.headerZ >= 40, 'Sticky header must sit above scrolled cards');
-  assert.equal(report.liveCanvasFit, 'cover');
-  assert.equal(report.stageAspectDefault, '9 / 16');
+  assert.equal(report.liveCanvasDisplay, 'block');
+  assert.equal(report.stageAspectDefault, '3 / 4');
   assert.equal(audioExportOk.lutCanvasW, 1920);
   assert.equal(audioExportOk.lutCanvasH, 1080);
+  assert.deepEqual(audioExportOk.leftPx, audioExportOk.rightPx, 'LUT must grade left and right halves identically');
+  assert.notDeepEqual(audioExportOk.leftPx.slice(0, 3), [128, 128, 128], 'Golden_Baithak LUT must warm the gray frame');
   assert.ok(report.visibleSvgCount >= 10, 'Expected inline SVGs rendered');
   assert.equal(report.allVisibleSvgsSized, true, 'All visible SVGs must have non-zero dimensions');
   assert.equal(report.routePillTag, 'DIV');
